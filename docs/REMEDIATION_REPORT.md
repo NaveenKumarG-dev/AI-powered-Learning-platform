@@ -1,10 +1,12 @@
 # LearnPath — Consolidated Remediation and Modernization Report
 
-**Report Date:** 2027-01-01 (Phase 1 + Phase 2 Local Integration Verification)  
-**Branch:** `refactor/platform-modernization` (branched from `main` @ `64ac932f7ba382d18843bd39bd53e50584edacff`, **kept local — NOT pushed or merged**)  
-**Source Audit:** `docs/audits/technical_audit.md` (git-ignored; 41 findings, baseline readiness **26 / 100**)  
-**Readiness Progression:** **26 / 100** (Baseline) → **73 / 100** (Phase 1) → **80 / 100** (Phase 2 Local Integration)  
-**Final Release Recommendation:** **`READY FOR LOCAL DEMONSTRATION`** *(deployment explicitly **ON HOLD**; not production-ready — see Sections 12 and 13)*
+**Report Date:** 2027-01-01 (Updated through Phase E — Independent Audit Remediation & Engineering Hardening)  
+**Branch:** `fix/independent-audit-remediation` (branched from `audit/independent-final-verification` @ `90f2e60`, descendant of `feature/final-phase-d-polish` @ `a614786`, **kept local — NOT pushed or merged**)  
+**Source Audits:** `docs/audits/technical_audit.md` (git-ignored; 41 findings, baseline **26 / 100**), `docs/PRODUCT_QUALITY_AND_ARCHITECTURE_AUDIT.md` (20 findings, baseline **54.10 / 100**), and `docs/INDEPENDENT_FINAL_AUDIT.md` (**59.35 / 100** technical, **66.45 / 100** product quality)  
+**Historical Score Progression (preserved verbatim):**
+- Technical readiness (self-assessed): **26 / 100** (Baseline) → **73 / 100** (Phase 1) → **80 / 100** (Phase 2) → **84 / 100** (Phase D self-assessed) → **59.35 / 100** (Independent Final Audit) → *Pending independent regression re-audit after Phase E*
+- Product quality (10-dim rubric, excl. removed `#17`): **54.10 / 100** (Baseline) → **59.90** (Phase A) → **65.82** (Phase B) → **75.12** (Phase C) → **76.51** (Phase D self-assessed) → **66.45 / 100** (Independent Final Audit) → *Pending independent regression re-audit after Phase E*  
+**Final Release Recommendation:** **`READY FOR INDEPENDENT REGRESSION RE-AUDIT`** *(local demonstration ready with documented limitations; **production deployment strictly ON HOLD** — see Section 18.23)*
 
 > **Safety & Confidentiality Notice:** Local MySQL credentials and Google Gemini API key are stored exclusively inside git-ignored `server/.env` (`.gitignore:221`). No real credentials, API keys, or secret values are printed or committed anywhere in this repository or report. No live MongoDB Atlas connections, cloud/production deployments, remote pushes, Git history rewrites, force-pushes, or automatic merges into `main` were performed.
 
@@ -887,3 +889,276 @@ Key module gains vs Phase A: `#14 Interactive Study Guide` (`37.0 → 72.0`, `+3
 Before any public deployment, the owner must address: (1) rotate historical MongoDB Atlas credentials & approve/reject `git filter-repo` cleanup (`SEC-01`), (2) start Docker Desktop to verify live Redis/Celery worker queues and isolated Docker coding-sandbox execution (`SEC-02`/`PQA-03`), (3) synthesize `prog_decorators` MP4 and the `5.1`-min `detailed_discussion` Bayes podcast once Gemini TTS daily quota resets (or on a billed tier), (4) configure production SMTP and resolve/accept `pillow==13.0.0` (`CVE-2026-137940`) + 3 transitive npm advisories, and (5) approve or decline `reconcile_legacy_completions --apply` for historical `enrollment_id=2, lesson_id=7`.
 
 **Phase D is complete. Stopped cleanly for owner review and independent final audit.**
+
+---
+
+## 18. Phase E — Independent Audit Remediation and Engineering Hardening
+
+**Phase E Date:** 2027-01-01  
+**Branch:** `fix/independent-audit-remediation` (from `audit/independent-final-verification` @ `90f2e60`, verified ancestor `feature/final-phase-d-polish` @ `a614786`)  
+**Scope:** Remediate every independently reproduced defect from [INDEPENDENT_FINAL_AUDIT.md](INDEPENDENT_FINAL_AUDIT.md) across security/multi-user isolation (`IND-01`), educational integrity (`IND-02`, `IND-03`, `IND-07`–`IND-09`, `PQA-09`, `PQA-13`), frontend/backend integrations (`IND-06`), coding sandbox/oracles (`IND-05`, `IND-10`, `IND-11`), reproducible builds/deps (`IND-04`), AI quality & dead-code cleanup, UX/a11y/observability (`IND-12`), and README accuracy — **without** expanding scope, touching baseline audit docs, rotating credentials, rewriting Git history, pushing, merging to `main`, or deploying.
+
+### 18.1 Executive Summary
+
+- **Independent Audit Baseline Addressed:** The independent final audit reduced previously self-assessed scores from `84 / 100` → **`59.35 / 100`** (technical readiness) and `76.51 / 100` → **`66.45 / 100`** (product quality), exposing critical gaps missed by mocked or single-user tests (`IND-01`–`IND-12`).
+- **Key Remediations Delivered & Verified in Phase E:**
+  1. **Multi-user enrollment isolation (`IND-01`):** Scoped `Module`, `Lesson`, `Resource` (+`owner`), `DocumentChunk`, `Question`, and `CodingProblem` to `enrollment` with non-destructive reversible quarantine migration (`0006_quarantine_unowned_generated_content`) and read-only owner report command (`manage.py report_quarantined_content`). Hardened `IsAdminOrCourseOwner`, all ViewSets, RAG SQL pre-filters, and `enrollments_with_curricula` (`share_curriculum_anonymously` opt-in).
+  2. **Assessment integrity & progression (`IND-02`, `IND-03`, `IND-07`–`IND-09`):** Added single-use server-side `QuizSession` binding (blocks cross-lesson, wrong-type `REMEDIATION`, and replay attacks), added `ModuleProgress.updated_at` (fixes Module 2 unlock crash), capped study heartbeats by real wall-clock elapsed time, added `attempt_count`-scoped remediation retry idempotency, converted invalid integer query params to HTTP `400`, removed `prev_state` impurity from mastery recomputation, restricted LaTeX escape repair strictly to math spans, capped low-confidence/missed-prerequisite diagnostic placements, and prevented unsafe syllabus reversal while refreshing `ai_system_prompt`.
+  3. **End-to-end multimedia & Range `206` streaming (`IND-06`):** Wired `syllabusSlice.ts`, `StudioPanel.tsx`, `PodcastDialog`, and `PodcastPage` to `/api/media/jobs/` with all 4 `format_mode` selectors, progress bars, and `cancel_requested` propagation; split `POST` (`10/hour`) vs `GET` (`120/min`) throttles; added broker reachability checks (`503`) on planning/video endpoints; added short-lived HMAC `MediaStreamTokenView` (`POST /api/media/stream-token/`) enabling native browser HTTP `206` Range streaming with **zero JWTs in URLs** and **zero full-file Blob RAM buffering**.
+  4. **Coding lab & Pyodide hardening (`IND-05`, `IND-10`, `IND-11`):** Prototype-chain `Object.defineProperty` lockdown (`writable: false, configurable: false`) in `pyodide-worker.js` (verified `delete self.fetch` bypass blocked in real Chromium Web Worker), split cold/warm Pyodide timeouts (`30s` / `5s`), batch Docker runner with `0o755`/`0o644` permissions (`CODE_RUNNER_ENABLED=false` retained until Docker daemon is available), symmetric `outputs_match`, expanded AST blocklist (`io.open`, `codecs.open`, `runpy`), and fixed `matrix_trace`, `ols_slope`, and `sample_std_dev`.
+  5. **Reproducible packaging & security hardening (`IND-04`, `SEC-08`, `SEC-15`):** Added `matplotlib==3.10.8` and `pygments==2.20.0` (upgraded from `2.19.2` after `pip-audit` flagged `PYSEC-2026-2987`), removed dead `edge-tts` and unused `motion`, updated `server/Dockerfile` (Playwright Chromium + local KaTeX `dist/`), added `docker-compose.local.yml`, configured Redis `CACHES` in `prod.py`, added `AIQuotaReservation` atomic reserve/settle/release, made JWT refresh fail closed (`503`) with row locking, broadened `.github/workflows/ci.yml` branch triggers, and fixed `README.md`.
+  6. **AI quality & empirical RAG ablation:** Added shared scene source-of-truth fields + `validate_storyboard_semantics()` (word-boundary analogy families, notation consistency, summary scene check, CRISPR accuracy rule), tightened Socratic Turn 1 anti-spoiler and misleading-premise `grounded_in_material` prompts, ran a brand-new **24-chunk / 5-domain RAG ablation** (`dev` vs `held-out`) proving pure dense cosine outperformed naive lexical boosting (updated default `LEXICAL_BOOST_WEIGHT = 0.0`), verified **4/4 live podcast format scripts**, removed dead `video_generator.py` / `VIDEO_BLUEPRINT_PROMPT` / `refine_roadmap()`, and surfaced `needs_review` warning banners in `TopicPage.tsx`.
+- **Quality Gate Honesty:** Targets of `>85/100` (technical) and `>80/100` (product) are **aspirational** and are **NOT claimed as achieved** here. An independent regression auditor must verify and re-score this branch.
+
+### 18.2 Architecture Changes and Justification
+
+1. **Enrollment-Scoped Content Ownership (`IND-01`):** Public catalog `Course` definitions remain shared read-only metadata, while generated `Module`, `Lesson`, `Resource`, `DocumentChunk`, `Question`, and `CodingProblem` records bind directly to private `Enrollment` rows (`is_quarantined` marks historically ambiguous unowned generated rows). Eliminates horizontal IDOR, RAG chunk mixing, and content collisions without introducing separate database instances.
+2. **Server-Side Single-Use `QuizSession` (`IND-02`):** Mirrors `DiagnosticSession` architecture — questions issued to a learner are bound to `(user, enrollment, module, lesson, session_type, question_ids, expires_at, submitted_at)` and atomically consumed on evaluation.
+3. **Atomic Token Quota Reservation (`SEC-08`):** `AIQuotaReservation` reserves estimated tokens inside a row-locked transaction *before* calling Gemini and settles/releases after, eliminating the pre-call TOCTOU window.
+4. **Signed Single-Path Media Stream Tokens (`IND-06` / `OPS-02`):** `POST /api/media/stream-token/` mints a 10-minute HMAC bound to `(user_id, rel_path, exp)` verified by `ProtectedMediaView` so `<video>`/`<audio>` stream natively via HTTP `206 Partial Content` without leaking access JWTs into URLs or buffering whole MP4s in browser RAM.
+5. **Empirically Simplified RAG Default:** Fresh held-out ablation showed `dense_only` beat `hybrid_lex_0.12` on both dev (`R@1 1.0 vs 0.875`) and held-out (`R@1 1.0 vs 0.9375`); default `LEXICAL_BOOST_WEIGHT` was simplified to `0.0` (kept configurable for opt-in experiments). Meaningful LangChain integration (`ChatGoogleGenerativeAI`, `ChatPromptTemplate`, `GoogleGenerativeAIEmbeddings`, `RecursiveCharacterTextSplitter`, `UsageTrackingCallbackHandler`) is fully preserved.
+
+### 18.3 Database Changes and Migration Safety
+
+- **Migrations Added:**
+  - `0005_multi_user_isolation_and_quiz_sessions.py`: Adds `Enrollment.share_curriculum_anonymously`, `enrollment`+`is_quarantined` on `Module` (replaces `uniq_module_course_order` with `uniq_module_enrollment_order`, **adding backing index `modules_course__0d6f08_idx` BEFORE dropping the old constraint** for MySQL 8 FK index safety), `Lesson`, `Resource` (+`owner`), `DocumentChunk`, `Question` (+`QuestionType.REMEDIATION`), `CodingProblem`; adds `ModuleProgress.updated_at`, `RemediationRecord.attempt_count`, `QuizSession`, `QuizAttempt.quiz_session`, `AIQuotaReservation`; extends `Achievement.CATEGORY_CHOICES`.
+  - `0006_quarantine_unowned_generated_content.py`: Reversible, non-destructive data migration setting `is_quarantined=True` on historically unowned `is_generated=True` rows and children — **never guesses ownership or deletes rows**.
+- **Isolated MySQL Copy Migration Verification:** Cloned `ai_learning_platform` → `lp_phase_e_mig_verify` (MySQL `8.0.43`), ran `0005` + `0006` forward (**OK**), ran `manage.py report_quarantined_content --json` (**surfaced `Module id=4`, `Lesson id=7`, `Resource id=1..3`, `30 DocumentChunks`, `10 Questions`, `CodingProblem id=1`**), reversed `0006 → 0005` (**OK**), re-applied `0006` (**OK**), and dropped temp DB cleanly. Local `ai_learning_platform` historical rows remain untouched.
+
+### 18.4 Complete Security Remediation Tracker
+
+| Finding | Priority | Phase E Action | Verification | Remaining Risk / Blocker |
+| --- | :-: | --- | --- | --- |
+| **SEC-01** | P0 | Redacted history audit via `audit_secrets.py --history` (0 hits on HEAD; 2 commits for `mongo_uri_creds`: `6e81f5e`, `dc98337`; 0 Google/AWS/PEM). Prepared owner rotation & history-cleanup checklist (Section 18.20). | `audit_secrets.py --history` | **Owner action required:** Rotate MongoDB Atlas password & approve `git-filter-repo` rewrite before public publishing. |
+| **SEC-02** | P0 | Kept `CODE_RUNNER_ENABLED=false` (returns `503`/`409`). Hardened disabled Docker batch runner (`0o755`/`0o644`, `--network=none`, `--user 65534:65534`). | MySQL suite + unit cmd test | Docker daemon stopped locally; runner remains disabled. |
+| **SEC-04 / SEC-05 / SEC-07** | P1 | Hardened `IsAdminOrCourseOwner`, ViewSets, `helpers.py`, `courses.py`, `progress.py`, `chat.py`, `coding.py`, `rag.py`; `enrollments_with_curricula` requires opt-in `share_curriculum_anonymously=True` and strips `custom_study_method`. | `test_phase_e_remediation.py` + Playwright Bob-vs-Alice checks | Quarantine decision pending for legacy `Module id=4`. |
+| **SEC-06** | P1 | Single-use `QuizSession` server-side binding + `QuestionType.REMEDIATION` separation. | MySQL suite + Playwright replay `400` check | None. |
+| **SEC-08** | P1 | `AIQuotaReservation` atomic reserve/settle/release; `RedisCache` required in `prod.py`; separated `POST` vs `GET` media throttles (`10/h` vs `120/m`). | `test_sec08_quota_reservation_settle_and_release` | Live Redis cache runtime test pending Docker/Redis. |
+| **SEC-11** | P1 | Upgraded `pygments` to `2.20.0` (cleared `PYSEC-2026-2987`); reviewed `pillow` & npm advisories (Section 18.18). | `pip-audit` (`1` left), `npm audit` (`3` left) | Upstream fixes pending for `pillow`, `dompurify`/`monaco-editor`, `tar`. |
+| **SEC-12** | P1 | Redacted history review (`supabase_key`: `4087c2b`, `74324eb`); HEAD = `0` hits. | `audit_secrets.py --history` | Owner review/rotation & history scrub alongside `SEC-01`. |
+| **SEC-15** | P1 | `CookieTokenRefreshView` row-locks `OutstandingToken` + `User` and fails closed (`503`) on blacklist error; `http.ts` awaits single-flight refresh before protected requests on reload. | `test_sec15_refresh_fail_closed_on_blacklist_error`, `PhaseEConcurrencyMySQLTests`, Playwright `reload_401s: []` | None. |
+| **IND-05** | P2 | `pyodide-worker.js` `Object.defineProperty` lockdown on `self` & prototypes. | Verified in Chromium Web Worker (`afterDeleteBlocked: True`, `protoDeleteRestored: False`) | jsDelivr CDN assets still external (no SRI yet; self-hosting recommended for prod). |
+
+### 18.5 Complete Reconciliation of IND-01 through IND-12
+
+| ID | Sev | Root Cause | Implemented Solution | Key Files | Regression Test / Evidence | Remaining Limits |
+| --- | :-: | --- | --- | --- | --- | --- |
+| **IND-01** | High | Shared-course `Module`/`Lesson`/`Resource`/`DocumentChunk` + global `SAFE_METHODS` leak | Enrollment-scoped ownership FKs, quarantine migration `0006`, strict permissions/querysets, opt-in `share_curriculum_anonymously`, SQL RAG pre-filter | `models.py`, `0005`, `0006`, `permissions.py`, `helpers.py`, `courses.py`, `rag.py` | MySQL `test_phase_e_remediation.py`, `PhaseEConcurrencyMySQLTests`, `audit_independent_probes.py` (`0` leaks), Playwright Bob blocked (`403`/`404`) | Owner decision on quarantined legacy `Module id=4` |
+| **IND-02** | High | `EvaluateTopicQuizView` accepted cross-lesson/remediation questions & infinite replay | Server-side single-use `QuizSession` binding + `QuestionType.REMEDIATION` + frontend `quizSessionId` & retry refresh | `models.py`, `views/assessments.py`, `syllabusSlice.ts`, `TopicQuizOverlay.tsx` | MySQL tests + Playwright (`fail` blocked, `replay→400`, `80%` unlocks Module 2) | None |
+| **IND-03** | High | `progression_service.py` updated nonexistent `ModuleProgress.updated_at` | Added `ModuleProgress.updated_at = DateTimeField(auto_now=True)` + enrollment-scoped `next_mod` | `models.py`, `0005`, `progression_service.py` | Probe 1 `NO CRASH`; Playwright Module 1→2 unlock + reload + logout/relogin persistence | None |
+| **IND-04** | High | Missing `matplotlib`/`pygments`, Dockerfile lacked Chromium & KaTeX `dist/`, HTTP/TLS Compose mismatch, narrow CI trigger | Pinned `matplotlib==3.10.8` & `pygments==2.20.0`; updated `Dockerfile` multi-stage KaTeX + Chromium; added `docker-compose.local.yml`; broadened `ci.yml` branches | `requirements.txt`, `Dockerfile`, `docker-compose.yml`, `docker-compose.local.yml`, `ci.yml` | Static review + `pip-audit` verified (`pygments` patched) | Docker daemon stopped locally — container build unverified |
+| **IND-05** | Med | `delete self.fetch` restored native `fetch` in Pyodide Worker | Non-writable, non-configurable `Object.defineProperty` on `self` & prototype chain; `30s` cold / `5s` warm timeouts | `pyodide-worker.js`, `usePyodideRunner.ts` | Chromium Web Worker probe (`afterDeleteBlocked: True`, `protoDeleteRestored: False`) | Self-hosted pinned Pyodide + SRI optional for prod |
+| **IND-06** | Med | Frontend ignored `/api/media/jobs/` & `format_mode`; `tasks.py` dropped `format_mode`/cancel; `GET` throttled at `10/h`; full-file Blob buffering | Wired `syllabusSlice.ts`, `StudioPanel.tsx`, `PodcastDialog`, `PodcastPage` to `mediaJobsAPI` + 4 formats + cancel + progress; separated `POST`/`GET` throttles; Redis guard on planning/video; signed Range `206` stream token (`MediaStreamTokenView`); saved podcast metadata on `job.storyboard_data` | `views/media.py`, `tasks.py`, `podcast_service.py`, `tts_service.py`, `api.ts`, `syllabusSlice.ts`, `StudioPanel.tsx`, `podcastFormats.ts`, `podcast-dialog.tsx`, `PodcastPage.tsx`, `useAuthenticatedMediaUrl.ts` | Vitest `PhaseEFrontend.test.tsx` + `PhaseCComponents.test.tsx`, MySQL `test_signed_media_stream_token_supports_range_and_blocks_tampering` + `test_podcast_cancel_stops_before_completion`, Playwright `video_http_206_observed: true` | Live Redis/Celery worker & TTS `429` synthesis unverified |
+| **IND-07** | Med | Rapid heartbeats inflated study minutes without wall-clock limit | Enforced server-side wall-clock elapsed cap (first ping ≤60s) | `progression_service.py`, `views/progress.py` | Probe 6 (`1 min` cap verified) | None |
+| **IND-08** | Med | Remediation retry idempotency collision & `int('abc')` HTTP `500` | `attempt_count`-scoped `idempotency_key`; `parse_positive_int()` returning HTTP `400` | `views/mastery.py`, `views/helpers.py`, `views/assessments.py`, `views/media.py` | Probe 2 (`module_id=abc → 400`), Probe retry (`ev_count 1→2`) | None |
+| **IND-09** | Med | `prev_state` mastery impurity & LaTeX escape repair corrupting prose (`\nmidway`) | Pure evidence-sequence recomputation (removed `if True:`); restricted `_repair_json_latex_escapes` strictly to math spans | `mastery_service.py`, `ai/rag.py` | Probe (`FLIPPED=False`, `CORRUPTED=False`), MySQL tests | None |
+| **IND-10** | Med | Docker runner `0o700` vs UID `65534` & per-test container overhead | `_chmod_world_readable` (`0o755`/`0o644` w/ read-only mount) + single-container `_run_batch_in_docker` | `code_execution_service.py` | Unit test verifying `--network=none`, `--user 65534:65534`, batch cmd | Linux container runtime unverified (Docker offline) |
+| **IND-11** | Low–Med | Asymmetric `outputs_match`, AST gaps (`io.open`, `codecs.open`, `runpy`), `matrix_trace`/`ols_slope`/`std_dev` bugs | Symmetric `yes/no ↔ true/false`, expanded AST blocklist, `matrix_trace` square check, `ols_slope` vertical-line guard, added `sample_std_dev` (`ddof=1`), float tolerance | `coding_verification_service.py`, `code_execution_service.py`, `views/coding.py`, `pyodide-worker.js` | `test_ind10_ind11_oracles_ast_and_docker_cmd` + Probe 9 | Non-oracle AI problems await Docker sandbox |
+| **IND-12** | Low–Med | Reload `401` bursts, `LoginPage` a11y, generic `<title>`, missing admin filters/date propagation, player resume/poster, MindMap Bezier graze, dead code, README errors | Pre-refresh request interceptor; `type="email"` + `aria-label`/`aria-pressed`; `<title>` updated; `content_review`/`embedding`/`tts` filters + `"Study Guide"` label + filter propagation; `loadedmetadata` resume + `Math.round` + SVG poster; Bezier damping `0.42`; deleted `video_generator.py`, `VIDEO_BLUEPRINT_PROMPT`, `refine_roadmap`; fixed `README.md` | `http.ts`, `LoginPage.tsx`, `index.html`, `AdminDashboardPage.tsx`, `views/admin.py`, players, `MindMapViewer.tsx`, `README.md` | Vitest (`31/31`), Playwright (`reload_401s: []`, `title_updated: true`, `login_a11y_toggle: true`, `admin_filter_*`: `true`, screenshots verified) | `51` untyped `APIView` OpenAPI schemas remain (`spectacular` errors) |
+
+### 18.6 Additional Independent Audit Findings & Historical Reconciliation
+
+- **`AI-03` (`needs_review` UI surfacing):** Resolved — `TopicPage.tsx` now renders a prominent amber `Needs Review — Unverified AI Draft` alert banner with `review_feedback` (verified live in `topic_needs_review_desktop.png`).
+- **`AI-04` (query-embedding telemetry):** Resolved — `retrieve_relevant_chunks()` logs `query_embed` latency and estimated tokens (`is_estimated=True`) into `TokenUsage`.
+- **`PQA-09` (diagnostic low-conf/missing-prereq cap):** Resolved — caps `Intermediate → Basic` on `low` confidence + (`contradiction`, `dont_know_ratio >= 0.5`, or `missed_all_prerequisites`) and `Advanced → Intermediate` on `missed_all_prerequisites`.
+- **`PQA-13` (syllabus reversal & stale prompt):** Resolved — `UpdateSyllabusPreferencesView` blocks prerequisite/difficulty inversion and full reversal, and refreshes `ai_system_prompt` when `study_method` changes.
+- **RAG misleading-premise & Socratic Turn 1 spoiler:** Resolved & live-verified (`eval_rag_ablation.py --live-llm`).
+- **41 Original Technical + 20 Original PQA Findings:** Historical statuses from Sections 17.4–17.5 and `INDEPENDENT_FINAL_AUDIT.md` Sections 5–6 remain preserved verbatim above; every `IND-*`-linked regression (`SEC-04/05/06/07/08/11/15`, `ARCH-02`, `OPS-01/02/03`, `AI-03/04/05`, `BUG-04`, `QUAL-02/04/05`, `OPT-01`, `PQA-01/03/04/05/09/10/13/18/20`) has been remediated and verified to the extent permitted by local infrastructure/quotas. **Re-classification of final statuses is deferred to the next independent auditor.**
+- **Remaining unaddressed / deferred items from baseline audits:** `ARCH-01` large frontend files (`TopicPage.tsx`, `StudioPanel.tsx`, `syllabusSlice.ts` still ~1k+ LOC), `ARCH-03` (`51` unique untyped `APIView` OpenAPI schema entries), `SEC-01`/`SEC-12` owner credential rotation & Git history rewrite, `OPS-01` Docker daemon runtime build, `PERF-01` live Redis/Celery worker runtime test, `PQA-04`/`PQA-05` live TTS audio synthesis (daily `429`), SMTP delivery, and `LICENSE` selection.
+
+### 18.7 Module-by-Module Before-and-After Summary (Qualitatively — No Inflated Self-Scores)
+
+*(Numeric module scores are intentionally left to the next independent auditor.)*
+
+| Module | Independent Audit Bottleneck | Phase E Concrete State Change |
+| --- | --- | --- |
+| Auth, Sessions & Settings | Noisy reload `401`s, refresh blacklist swallow, `LoginPage` a11y, `<title>` | Pre-refresh interceptor (`0` reload `401`s), fail-closed row-locked refresh (`503`), `type="email"` + `aria-pressed`, updated `<title>` |
+| Course Catalog & Planning | `enrollments_with_curricula` privacy, Redis `.delay()` crash | Opt-in `share_curriculum_anonymously` + stripped `custom_study_method`; broker reachability `503` guard |
+| Diagnostic Assessment | Lucky-guess / missed-prereq placed as `Intermediate` | Low-confidence & missed-prerequisite caps verified |
+| Syllabus & Roadmap | Reversal allowed; stale `ai_system_prompt` | Reversal/inversion blocked; `ai_system_prompt` refreshed |
+| AI Lesson Notes & QA | Cross-user leak (`IND-01`); hidden `needs_review` (`AI-03`) | Enrollment-isolated + visible amber `Needs Review` banner |
+| Grounded RAG Tutor | Shared-course chunk leak, `\nmidway` prose bug, unlogged query embed, misleading-premise & Socratic Turn 1 | SQL `enrollment_id` filter, math-span-only escape fix, `query_embed` telemetry, live-verified prompts, empirically simpler `LEXICAL_BOOST_WEIGHT=0.0` |
+| Topic Quizzes & Remediation | Cross-lesson/replay bypass (`IND-02`), retry lock (`IND-08`) | Single-use `QuizSession`, `QuestionType.REMEDIATION`, `attempt_count` idempotency |
+| Coding Lab | `delete self.fetch` bypass, `0o700`/UID `65534`, oracle/AST gaps, `12s` timeout | Prototype-locked worker, `30s`/`5s` timeouts, batch Docker `0o755`/`0o644` (disabled), symmetric match + AST/oracle fixes |
+| Video Generation | Unwired UI, Blob RAM buffering, black poster, analogy/notation drift, `300-DPI` claim | `mediaJobsAPI` + Cancel + progress, signed Range `206`, SVG poster, semantic consistency validator, accurate `180-DPI` docs |
+| Podcast Learning | Unwired UI, dropped `format_mode`/cancel, hidden 4 formats | `mediaJobsAPI` + 4-format selector + Cancel + progress + `storyboard_data` metadata; 4/4 live scripts verified |
+| Mind Maps & Study Guide | Bezier graze, `"Dynamic Script"` label | Bezier damping `0.42`, renamed to `"Study Guide"` |
+| Progress & Admin Analytics | `ModuleProgress.updated_at` crash, heartbeat spam, missing filters | Fixed `updated_at`, wall-clock heartbeat cap, `content_review`/`embedding`/`tts` filters + filter propagation |
+
+### 18.8 Changed-File Summary
+
+7 atomic commits touched **65+ files** across backend (`server/api/`, `server/server/settings/`, `server/requirements.txt`, `server/Dockerfile`), frontend (`frontend/src/`, `frontend/public/pyodide-worker.js`, `frontend/package*.json`, `frontend/index.html`), ops (`docker-compose*.yml`, `.github/workflows/ci.yml`), docs (`README.md`, `docs/REMEDIATION_REPORT.md`), tests (`test_phase_e_remediation.py`, `PhaseEFrontend.test.tsx`), and evaluation evidence (`scripts/phase_e/`, `assets/screenshots/phase_e/`). Zero changes were made to `docs/audits/technical_audit.md`, `docs/PRODUCT_QUALITY_AND_ARCHITECTURE_AUDIT.md`, `docs/INDEPENDENT_FINAL_AUDIT.md`, or `scripts/independent_audit/*`.
+
+### 18.9 Updated Verified Architecture Diagram
+
+```mermaid
+flowchart TB
+  subgraph Active["ACTIVE & VERIFIED IN PHASE E"]
+    SPA["React 18 + TS + Vite SPA\n(Lazy routes, 378 kB entry, pre-refresh auth,\nMediaJobs UI + 4 podcast formats + Needs Review banner)"]
+    Proxy["Vite /api Proxy (dev)"]
+    API["Django 5.2 + DRF API\n(Enrollment isolation, QuizSession, AIQuotaReservation,\nfail-closed refresh, HMAC stream-token)"]
+    MySQL[("MySQL 8.0.43\nMigrations 0005+0006 verified on copy,\nquarantine report, row-locked concurrency")]
+    MediaStream["ProtectedMediaView (/api/media/*)\nSigned HMAC Range 206 (no JWT in URL, no Blob RAM)"]
+    Gemini["Google Gemini API\n(gemini-3.5-flash-lite + gemini-embedding-001,\ndense default, query_embed telemetry)"]
+    Pyodide["Pyodide v0.27.5 Worker\n(Prototype-chain lockdown; 30s/5s timeouts;\nBrowser Practice ONLY)"]
+    MediaEngine["video_engine/ (180-DPI + semantic validator)\n+ podcast_service/ (4 formats + cancel_cb)"]
+  end
+
+  subgraph Blocked["DISABLED / INFRA-OR-QUOTA BLOCKED"]
+    TTS["GeminiTTSService\n(Free-tier daily 429; scripts verified only)"]
+    CeleryRedis["Celery + Redis 7 Broker & Cache\n(Redis absent locally; prod.py requires RedisCache)"]
+    DockerRunner["Docker Code Sandbox Runner\n(CODE_RUNNER_ENABLED=false; Docker daemon stopped)"]
+    Remote["Remote CI / TLS / SMTP / History Scrub\n(On hold pending owner action)"]
+  end
+
+  SPA -->|Same-Origin /api| Proxy --> API
+  SPA -->|Signed Range 206| MediaStream
+  SPA -->|Client-only Practice| Pyodide
+  API --> MySQL
+  API --> Gemini
+  API --> MediaStream
+  API --> MediaEngine
+  MediaEngine -.->|Daily 429| TTS
+  API -.->|Offline| CeleryRedis
+  API -.->|503 Disabled| DockerRunner
+```
+
+### 18.10 Regression-Test Results
+
+- **Backend MySQL 8.0.43 (`TEST_USE_MYSQL=true py -3.11 manage.py test api.tests --noinput`):**
+  - Run 1 (75 tests): **`75/75 PASS` (`103.757s`)**, incl. `PhaseEConcurrencyMySQLTests` (4-thread module creation, 3-thread refresh replay) and `MediaStreamTokenView` Range `206`.
+  - Run 2 (76 tests after adding `test_video_semantic_consistency_validator`): `75/76` passed; the 1 failure caught a substring bug (`'hill'` matching `'downhill'`), fixed via word-boundary regexes and grouped analogy families, then re-verified **`1/1 PASS` (`2.663s`)** + `ruff` clean.
+- **Unmodified Independent Probes (`scripts/independent_audit/audit_independent_probes.py`):** Probes 1–8 and 9 verified fixed (Probe 10 low-conf cap fixed in code and unit-tested; script intentionally unmodified per audit rules — crashes only at line 187 because `ORACLES['matrix_trace']` now properly raises `ValueError` on non-square matrices).
+- **Frontend (`npm run typecheck && npm run lint && npm test && npm run build`):** `tsc` **`0` errors**, `eslint` **`0` errors**, Vitest **`13/13` files (`31/31` tests) PASS (`11.58s`)**, Vite build **`4.17s`**.
+- **Chromium Web Worker Lockdown Probe:** `afterDeleteBlocked: True`, `protoFetchBlocked: True`, `protoDeleteRestored: False`.
+- **Static & Security Checks:** `ruff check` **`All checks passed!`**, `bandit -ll` **`0` Medium/High**, `makemigrations --check --dry-run` **`No changes detected`**.
+
+### 18.11 Fresh Browser Verification
+
+Executed `scripts/phase_e/browser_e2e_phase_e.py` in headless Chromium against an **isolated cloned MySQL DB (`lp_phase_e_e2e`)** with migrations `0005` + `0006` applied (local `ai_learning_platform` untouched; temp DB & MP4 cleaned in `finally:`):
+- **`all_checks_passed: true` (`20/20` checks)** — `title_updated`, `login_a11y_toggle`, `login_email_type`, `zero_reload_401s` (`reload_401s: []`), `needs_review_banner_visible`, `module2_initially_locked`, `study_guide_label_renamed`, `desktop_no_overflow`, `video_uses_signed_stream_no_jwt`, `video_http_206_observed`, `quiz_fail_blocks_mastery`, `quiz_replay_blocked_400`, `quiz_80_unlocks_module2`, `module2_unlocked_persisted_after_reload`, `bob_blocked_from_alice_lesson`, `bob_blocked_from_alice_syllabus`, `mobile_390_no_overflow`, `admin_filter_content_review`, `admin_filter_embedding_tts`, `module2_unlocked_after_logout_relogin`.
+- Visually inspected screenshots: `assets/screenshots/phase_e/topic_needs_review_desktop.png`, `video_stream_range206.png`, `admin_dashboard_filters.png`.
+- Note: `console_errors` contained only the 2 intentional probe statuses (replay `400` and unauthenticated initial check `401`); `failed_requests` (`5xx`) = **`[]`**.
+
+### 18.12 RAG Evaluation Results (Fresh Held-Out Ablation)
+
+Executed `scripts/phase_e/eval_rag_ablation.py --live-llm` on a **brand-new 24-chunk, 5-domain corpus** (completely disjoint from `audit_rag_harder.py`, live `gemini-embedding-001`, separate `dev` [8] / `heldout` [16] / `unanswerable` [4] splits):
+
+| Config | Split | R@1 | R@3 | P@3 (`/3`) | MRR | nDCG@3 | Unans Sim Abstain |
+| --- | --- | :-: | :-: | :-: | :-: | :-: | :-: |
+| **`dense_only`** | dev | **`1.0000`** | `1.0000` | `0.3333` | **`1.0000`** | **`1.0000`** | `0.0` |
+| `hybrid_lex_0.12` | dev | `0.8750` | `1.0000` | `0.3333` | `0.9375` | `0.9539` | `0.0` |
+| `hybrid_lex_0.12_plus_boost_0.05` | dev | `0.8750` | `1.0000` | `0.3333` | `0.9375` | `0.9539` | `0.0` |
+| **`dense_only`** | heldout | **`1.0000`** | `1.0000` | `0.3542` | **`1.0000`** | `0.9758` | `0.0` |
+| `hybrid_lex_0.12` | heldout | `0.9375` | `1.0000` | `0.3750` | `0.9688` | `0.9808` | `0.0` |
+| `hybrid_lex_0.12_plus_boost_0.05` | heldout | `0.9375` | `1.0000` | `0.3542` | `0.9688` | `0.9617` | `0.0` |
+
+- **Empirical Decision:** Switched default `LEXICAL_BOOST_WEIGHT` to **`0.0`** (kept opt-in). Note cosine separation (`heldout_min_top1=0.8484` vs `unanswerable_max_top1=0.7417`): `MIN_SIMILARITY=0.15` does **not** perform semantic abstention alone; groundedness verification handles abstention.
+- **Live Prompt Checks (`gemini-3.5-flash-lite`):**
+  - **Misleading premise:** `grounded_in_material: true`, `cited_chunk_numbers: [1, 2]`, `corrects_pam: true`.
+  - **Socratic Turn 1:** `grounded_in_material: true`, `cited_chunk_numbers: [1]`, `ends_with_question: true`, `mentions_answer_spoiler: false`.
+
+### 18.13 Adaptive Learning Evaluation
+
+- Verified deterministic pure-evidence mastery recomputation (removed `prev_state` impurity), `80%` single-use `QuizSession` gating, `attempt_count` remediation retries, wall-clock heartbeat cap, low-confidence/missed-prerequisite diagnostic caps, and syllabus reversal/prompt-refresh protections.
+- **Transparency note:** Adaptive rules remain explainable deterministic heuristics — not empirically/IRT-calibrated psychometrics.
+
+### 18.14 Video and Podcast Quality Evaluation
+
+- **Live Video Storyboard + Semantic Validator (`eval_ai_quality.py`):** Generated 5-scene Gradient Descent storyboard (survived live Gemini `503` retry automatically): `["title_intro", "concept_definition", "equation_derivation", "math_plot", "summary_takeaways"]`, `notation_pairs: ["J(w)"]`. Caught and fixed analogy-family false positive (`'hill'` inside `'downhill'`).
+- **Live 4-Format Podcast Scripts (`eval_ai_quality.py`):**
+  - `quick_concept`: 5 chapters, 10 turns, **302 words** (`approved`)
+  - `detailed_discussion`: 5 chapters, 16 turns, **567 words** (`needs_review` — fail-closed caught chunk truncation)
+  - `guided_revision`: 5 chapters, 14 turns, **472 words** (`approved`)
+  - `misconception_focus`: 4 chapters, 9 turns, **369 words** (`approved`, distinct trap/counterexample structure)
+- **Honest Media Blocker:** Fresh **3–5 minute synthesized MP4/MP3 audio** (including the 5-min Bayes discussion) was **NOT** synthesized in Phase E to avoid hitting free-tier Gemini TTS daily `429` limits. Script generation is NOT counted as audio/video verification.
+
+### 18.15 Coding Laboratory Verification
+
+1. **Oracle & AST verification:** Symmetric `outputs_match`, `io.open`/`codecs.open`/`runpy` blocked, `matrix_trace` non-square rejected, `ols_slope` vertical line rejected, `sample_std_dev` (`ddof=1`) added alongside documented population `std_dev` (`ddof=0`), float tolerance passed.
+2. **Browser practice (`Pyodide`):** Prototype-chain lockdown verified in real Chromium Web Worker; `30s` cold / `5s` warm timeouts. Explicitly labeled unauthoritative browser practice.
+3. **Authoritative isolated server-side grading:** **Unverified & disabled (`CODE_RUNNER_ENABLED=false`)** while Docker daemon is stopped locally. Batch Docker runner command (`0o755`/`0o644`, `--network=none`, `--user 65534:65534`) verified via unit test only.
+
+### 18.16 Infrastructure Verification
+
+- **Verified live:** MySQL `8.0.43` (migrations `0005` + `0006` forward, reverse `0006`, re-apply `0006`, 76 tests, 4-thread & 3-thread concurrency), FFmpeg/FFprobe `8.0.1`, Playwright Chromium, Vite dev proxy + HTTP `206` Range streaming.
+- **Blocked / NOT verified locally:** Docker image build & Compose runtime (`com.docker.service` stopped), live Redis broker & real Celery worker execution (`redis-server` absent locally), production TLS termination, SMTP delivery, remote GitHub Actions CI execution (not pushed).
+
+### 18.17 Performance Measurements
+
+- **Frontend production build (`vite build`, Node `v24.11.0`):** built in **`4.17s`**; initial entry chunk `index-6DhGGETb.js` = **`378.32 kB`** (`122.59 kB` gzip; `-73.9%` vs baseline `1.45 MB`). `InteractiveGuidePanel` lazy chunk remains `620.56 kB` (`186.75 kB` gzip).
+- **Live RAG embedding latency (`eval_rag_ablation.py`):** 24 docs embedded in `1.75s`; 28 queries in `1.67s` (Gemini `gemini-embedding-001`).
+- **Admin telemetry sample (cloned DB screenshot):** `p50 = 2.86s`, `p95 = 9.52s`, `134` latency samples, estimated list-price spend `$0.0440` (explicitly labeled *estimate only — not billed cost*).
+
+### 18.18 Dependency and Security Scan Results
+
+- **`pip-audit -r server/requirements.txt`:** Initially flagged **`pygments==2.19.2`** (`PYSEC-2026-2987`, fixed in `2.20.0`) + **`pillow==13.0.0`** (`CVE-2026-137940`, no fix published). **Upgraded `pygments==2.20.0`** → re-scan shows **`1` advisory remaining** (`pillow==13.0.0`, `ImageMath` unreachable — 0 hits in repo).
+- **`npm audit --json`:** **`3` advisories (`0 critical, 2 high, 1 moderate, 0 low`)**: `dompurify` & `monaco-editor` (fix suggests breaking downgrade to `0.53.0`; avoided), `tar` (dev-only via `@tailwindcss/oxide`).
+- **`audit_secrets.py --history` (redacted):** `HEAD` (`271` scanned text files): **`0` hits**. History: `mongo_uri_creds` (`6e81f5e`, `dc98337`), `supabase_key` (`4087c2b`, `74324eb`), `google_api_key`/`aws_access_key`/`private_key_pem`: **`0`**.
+- **`spectacular --validate`:** `51` warnings (`29` unique), `230` errors (`51` unique untyped `APIView` endpoints — remains documented limitation).
+- **Unavailable scanners:** `gitleaks` and `semgrep` are not installed locally.
+
+### 18.19 Remaining Issues and Risks
+
+1. Historical Git credentials (`SEC-01`, `SEC-12`) remain reachable in history until owner rotates & approves history rewrite.
+2. Docker daemon & Redis unavailable locally — container build, Compose runtime, live Celery worker queues, Redis cache, and isolated authoritative coding execution remain unverified.
+3. Free-tier Gemini TTS daily `429` prevented synthesizing fresh 3–5 min MP4/MP3 media.
+4. Upstream advisories (`pillow==13.0.0`, `dompurify`/`monaco-editor`, dev-only `tar`).
+5. Untyped `APIView` OpenAPI schemas (`51` unique) & large frontend files (`TopicPage.tsx`, `StudioPanel.tsx`, `syllabusSlice.ts`).
+6. No `LICENSE` file chosen yet; SMTP unconfigured; `server/.env` overrides `AI_PROMPT_VERSION=2.0.0` (vs code `3.0.0`).
+7. Remote GitHub Actions CI has not run on this unpushed branch.
+
+### 18.20 Outstanding Owner Decisions & Action Checklist
+
+1. **Historical Credential Rotation & Cleanup (`SEC-01`, `SEC-12` — URGENT before any public push):**
+   - [ ] Revoke or rotate the **MongoDB Atlas** database user password exposed in commits `6e81f5e` / `dc98337` (revoke entirely if MongoDB Atlas is retired).
+   - [ ] Review and rotate/revoke the **Supabase** key/project referenced in commits `4087c2b` / `74324eb` (and check previously tracked `frontend/.env.local`).
+   - [ ] Confirm whether to authorize a `git-filter-repo` history rewrite + force-push (never performed without explicit owner approval), then verify with `gitleaks`/`git log -S` post-rewrite.
+2. **Quarantined Legacy MySQL Records:** Inspect `cd server && py -3.11 manage.py report_quarantined_content --json` after applying `0005`+`0006` locally; decide whether to assign legacy `Module id=4` / `Lesson id=7` / `Resource 1..3` / `CodingProblem id=1` to `enrollment_id=2` or leave quarantined; approve/decline `reconcile_legacy_completions --apply`.
+3. **Local Infrastructure Activation:** Start Docker Desktop to verify `docker compose -f docker-compose.yml -f docker-compose.local.yml up --build`, live Redis + Celery workers, and isolated Docker code-runner grading before changing `CODE_RUNNER_ENABLED`.
+4. **Gemini TTS Tier / Quota:** Decide whether to stay on free tier or enable billing to synthesize 3–5 min video & podcast verification clips.
+5. **Repository License Selection (DO NOT commit until owner chooses):**
+   - **MIT** — permissive open source, ideal for portfolio visibility/reuse.
+   - **Apache-2.0** — permissive + explicit patent grant.
+   - **Proprietary / All Rights Reserved** — keep code visible for review without granting redistribution/commercial rights.
+6. **Env Hygiene:** Update local `server/.env` `AI_PROMPT_VERSION=3.0.0` (removes `/api/health/ready/` drift warning) and configure SMTP before private beta.
+
+### 18.21 Phase E Local Commit History
+
+| Commit | Message |
+| --- | --- |
+| `5317a63` | `feat(security): enforce multi-user isolation, quota reservations, and fail-closed refresh` |
+| `b5e5dc6` | `feat(assessment): add QuizSession gating, ModuleProgress.updated_at, and adaptive fixes` |
+| `aed1022` | `feat(media): wire MultimediaJob API, 4 podcast formats, and signed Range streaming` |
+| `5f67dcb` | `fix(coding): harden Pyodide worker lockdown and Docker/oracle verification` |
+| `7b3f9f6` | `fix(ai): add video semantic validator, tighten RAG prompts, and remove legacy video_generator` |
+| `b1ebe48` | `chore(ops): fix reproducible deps, Dockerfile, local Compose, CI branches, and README` |
+| `b755bfe` | `test(phase-e): add regression, concurrency, RAG ablation, AI quality, and E2E evidence` |
+| *(this commit)* | `docs(report): append Phase E remediation tracker and update executive summary` |
+
+### 18.22 Exact Reproduction Instructions
+
+```powershell
+# Backend static, security, migration check, and full MySQL 8.0.43 suite
+py -3.11 -m ruff check server/api server/server
+py -3.11 -m bandit -r server/api server/server -x server/api/migrations -ll -q
+Push-Location server; py -3.11 manage.py makemigrations --check --dry-run; $env:TEST_USE_MYSQL='true'; py -3.11 manage.py test api.tests --noinput; Pop-Location
+
+# Frontend checks, Vitest, and production build
+Push-Location frontend; npm ci; npm run typecheck; npm run lint; npm test; npm run build; Pop-Location
+
+# Phase E evaluations & isolated browser E2E (uses cloned temp DB; never mutates ai_learning_platform)
+py -3.11 scripts/phase_e/eval_rag_ablation.py --live-llm --cache <scratch_cache.json>
+py -3.11 scripts/phase_e/eval_ai_quality.py
+py -3.11 scripts/phase_e/browser_e2e_phase_e.py
+py -3.11 scripts/independent_audit/audit_secrets.py --history
+```
+
+### 18.23 Final Readiness Recommendation
+
+- **Local Demonstration:** **Ready with limitations** (TTS `429`, Docker/Redis offline, coding grading disabled).
+- **AI Engineer Portfolio Presentation:** **Ready with limitations** (strong verified architecture, multi-user isolation, empirical RAG ablation, real telemetry, honest disclosure of blockers).
+- **Public Repository Publishing:** **Not ready** until owner completes `SEC-01`/`SEC-12` credential rotation + history rewrite decision and chooses a `LICENSE`.
+- **Private Beta / Production Deployment:** **Not ready** — Docker/Redis/Celery runtime, TLS/SMTP, authoritative coding runner, upstream dependency advisories, and independent regression re-audit remain required.
+
+**Phase E remediation is complete and committed locally on `fix/independent-audit-remediation`. Stopped cleanly for owner review and independent regression re-audit. No pushes, merges, or deployments performed.**
