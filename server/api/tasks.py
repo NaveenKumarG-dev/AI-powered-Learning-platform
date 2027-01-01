@@ -68,7 +68,7 @@ def generate_video_task(self, task_id: str):
                 description=f'Video task {task_id} completed.',
                 metadata={'video_task_id': str(task_id)},
             )
-    except Exception as exc:
+    except Exception:
         logger.exception('VideoTask %s failed', task_id)
         VideoTask.objects.filter(pk=task_id).update(
             status=VideoTask.Status.FAILED,

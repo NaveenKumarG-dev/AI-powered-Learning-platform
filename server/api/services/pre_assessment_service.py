@@ -86,7 +86,7 @@ class PreKnowledgeAssessment:
         weak_topics: list[str] = []
         unknown_topics: list[str] = []
 
-        for question, raw_answer in zip(questions, user_answers):
+        for question, raw_answer in zip(questions, user_answers, strict=True):
             if not isinstance(raw_answer, int) or raw_answer < 0 or raw_answer > 3:
                 raise ValueError('Each answer must be an integer index between 0 and 3.')
 

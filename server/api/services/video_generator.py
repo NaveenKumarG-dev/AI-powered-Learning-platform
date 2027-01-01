@@ -255,7 +255,7 @@ class VideoGeneratorService:
         if not ffprobe:
             return 10.0
         try:
-            res = subprocess.run(
+            res = subprocess.run(  # noqa: S603 - resolved ffprobe path, arg list
                 [ffprobe, '-v', 'quiet', '-show_entries', 'format=duration', '-of', 'csv=p=0', audio_path],
                 capture_output=True, text=True, timeout=30, check=True,
             )
@@ -280,7 +280,7 @@ class VideoGeneratorService:
             '-vf', f'scale={SLIDE_W}:{SLIDE_H}:force_original_aspect_ratio=decrease,pad={SLIDE_W}:{SLIDE_H}:(ow-iw)/2:(oh-ih)/2',
             output_mp4,
         ]
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=180, check=False)
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=180, check=False)  # noqa: S603 - resolved ffmpeg path, arg list
         return res.returncode == 0
 
     def _concat_clips(self, clip_paths: list[str], output_mp4: str, workdir: str) -> bool:
@@ -293,7 +293,7 @@ class VideoGeneratorService:
                 escaped = os.path.abspath(p).replace("'", "'\\''")
                 f.write(f"file '{escaped}'\n")
         cmd = [ffmpeg, '-y', '-f', 'concat', '-safe', '0', '-i', list_file, '-c', 'copy', output_mp4]
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=300, check=False)
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=300, check=False)  # noqa: S603 - resolved ffmpeg path, arg list
         return res.returncode == 0
 
     def run(self, topic: str, content: Optional[str] = None) -> tuple[str, dict, int]:

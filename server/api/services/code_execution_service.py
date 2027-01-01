@@ -207,7 +207,7 @@ class CodeExecutionService:
                 '--name', container_name,
                 '--network=none',
                 '--read-only',
-                '--tmpfs', '/tmp:rw,noexec,nosuid,size=32m',
+                '--tmpfs', '/tmp:rw,noexec,nosuid,size=32m',  # noqa: S108  # nosec B108 - container-isolated tmpfs
                 '--memory', memory,
                 '--memory-swap', memory,
                 '--cpus', cpus,
@@ -218,14 +218,14 @@ class CodeExecutionService:
                 '-e', 'PYTHONDONTWRITEBYTECODE=1',
                 '-e', 'PYTHONIOENCODING=utf-8',
                 '-v', f'{os.path.abspath(tmpdir)}:/work:ro',
-                '--workdir', '/tmp',
+                '--workdir', '/tmp',  # noqa: S108  # nosec B108 - container-isolated workdir
                 image,
                 'python', '-I', '-u', entry,
             ]
 
             started = time.perf_counter()
             try:
-                completed = subprocess.run(
+                completed = subprocess.run(  # noqa: S603 - fixed docker executable & arg list, no shell
                     cmd,
                     input=raw_input,
                     text=True,
@@ -265,8 +265,11 @@ class CodeExecutionService:
 
     @staticmethod
     def _force_remove_container(name: str) -> None:
+        docker_bin = shutil.which('docker')
+        if not docker_bin:
+            return
         try:
-            subprocess.run(['docker', 'rm', '-f', name], capture_output=True, timeout=5, check=False)
+            subprocess.run([docker_bin, 'rm', '-f', name], capture_output=True, timeout=5, check=False)  # noqa: S603
         except Exception:
             pass
 

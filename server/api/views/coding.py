@@ -22,6 +22,7 @@ from api.serializers import (
     CreateCodeSubmissionSerializer,
     GenerateCodingProblemRequestSerializer,
     GenerateSampleCodeRequestSerializer,
+    ResourceSerializer,
     RunSampleCodeRequestSerializer,
 )
 from api.services.code_execution_service import (

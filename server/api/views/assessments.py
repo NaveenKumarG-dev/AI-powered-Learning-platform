@@ -15,6 +15,7 @@ from api.models import (
     Enrollment,
     LearningRoadmap,
     Lesson,
+    LessonProgress,
     ModuleProgress,
     PersonalizedSyllabus,
     Question,
@@ -569,7 +570,7 @@ class EvaluateTopicQuizView(APIView):
         weak_areas: list[str] = []
         records: list[tuple[Question, int | None, bool]] = []
 
-        for qid, raw_answer in zip(question_ids, answers):
+        for qid, raw_answer in zip(question_ids, answers, strict=True):
             q = q_map[qid]
             if not q.options or not (0 <= q.correct_answer_index < len(q.options)):
                 continue

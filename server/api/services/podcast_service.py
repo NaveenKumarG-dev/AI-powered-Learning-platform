@@ -174,7 +174,7 @@ class PodcastService:
                     '-c:a', 'libmp3lame', '-b:a', '128k',
                     final_path,
                 ]
-                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180, check=False)
+                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180, check=False)  # noqa: S603 - resolved ffmpeg path, arg list
                 if proc.returncode != 0:
                     raise RuntimeError('FFmpeg audio merge failed.')
             else:
@@ -191,7 +191,7 @@ def _probe_duration(path: str) -> int | None:
     if not ffprobe:
         return None
     try:
-        res = subprocess.run(
+        res = subprocess.run(  # noqa: S603 - resolved ffprobe path, arg list
             [ffprobe, '-v', 'quiet', '-show_entries', 'format=duration', '-of', 'csv=p=0', path],
             capture_output=True, text=True, timeout=30, check=True,
         )
