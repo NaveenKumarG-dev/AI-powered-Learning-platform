@@ -876,6 +876,22 @@ export default function TopicPage() {
             ) : (
               /* ── Default: text reading view + persisted remediation notes ── */
               <div className="p-4 sm:p-8 space-y-6">
+                {content.reviewStatus === 'needs_review' && (
+                  <div
+                    role="alert"
+                    className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 flex items-start gap-2.5"
+                  >
+                    <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                    <div className="space-y-1">
+                      <p className="font-semibold">Needs Review — Unverified AI Draft</p>
+                      <p className="text-amber-900/90">
+                        {content.reviewFeedback
+                          ? content.reviewFeedback
+                          : 'Our automated quality check flagged sections of this generated lesson for review. Verify critical formulas or facts against authoritative references before relying on them.'}
+                      </p>
+                    </div>
+                  </div>
+                )}
                 <MarkdownRenderer content={content.content} />
 
                 {remediationNotes.length > 0 && (

@@ -171,9 +171,12 @@ class PodcastService:
         episode_override: dict[str, Any] | None = None,
         user=None,
         progress_cb: Callable[..., None] | None = None,
+        cancel_cb: Callable[[], bool] | None = None,
         pace_seconds: float = 0.0,
     ) -> dict[str, Any]:
         """Generate structured chaptered episode, synthesize multi-voice Gemini TTS, assemble MP3."""
+        if cancel_cb and cancel_cb():
+            raise InterruptedError('Podcast job cancelled before planning.')
         host1 = (person1 or 'Dr. Maya').strip()[:100]
         host2 = (person2 or 'Alex').strip()[:100]
         theme = (instruction or 'Cover core intuition, a concrete example, and a common misconception.').strip()[:500]
@@ -243,12 +246,15 @@ class PodcastService:
         final_path = os.path.join(output_dir, f'podcast_{uuid.uuid4().hex[:12]}.mp3')
 
         _emit('synthesizing_audio', 45, f'Synthesizing {len(flat_turns)} multi-speaker turns via Gemini TTS...')
+        if cancel_cb and cancel_cb():
+            raise InterruptedError('Podcast job cancelled before audio synthesis.')
         segments, chapters, duration_s, tts_model = self.tts.synthesize_dialogue_turns(
             flat_turns,
             speaker_voices=speaker_voices,
             output_mp3=final_path,
             user=user,
             pace_seconds=pace_seconds,
+            cancel_cb=cancel_cb,
         )
 
         transcript = [

@@ -1,7 +1,10 @@
 """Unified MultimediaJob APIs (Video & Podcast), Gemini TTS Podcast, and Protected Media Serving (Phase C)."""
 
+import hashlib
+import hmac
 import mimetypes
 import os
+import time
 from pathlib import Path
 
 from django.conf import settings
@@ -22,7 +25,7 @@ from api.serializers import (
     VideoTaskStatusSerializer,
 )
 from api.services.mastery_service import build_learner_mastery_brief
-from api.services.media_jobs import dispatch_multimedia_job, mark_job_cancelled
+from api.services.media_jobs import dispatch_multimedia_job, is_redis_broker_reachable, mark_job_cancelled
 from api.services.podcast_service import get_podcast_service
 from api.tasks import (
     execute_multimedia_podcast_job,
@@ -31,9 +34,9 @@ from api.tasks import (
     generate_multimedia_video_task,
     generate_video_task,
 )
-from api.throttles import MediaGenerationRateThrottle
+from api.throttles import MediaGenerationRateThrottle, MediaPollingRateThrottle
 
-from .helpers import ai_error_response, user_has_lesson_access
+from .helpers import ai_error_response, parse_positive_int, user_has_lesson_access, user_has_resource_access
 
 
 def _resolve_podcast_text(request, lesson_id, fallback_text: str):
@@ -51,18 +54,25 @@ def _resolve_podcast_text(request, lesson_id, fallback_text: str):
 
 
 class MultimediaJobListCreateView(APIView):
-    """Create or list unified video/podcast MultimediaJob records with ownership & idempotency."""
+    """Create or list unified video/podcast MultimediaJob records with separated polling vs creation throttles."""
 
     permission_classes = [permissions.IsAuthenticated]
-    throttle_classes = [MediaGenerationRateThrottle]
+
+    def get_throttles(self):
+        if self.request and self.request.method == 'POST':
+            return [MediaGenerationRateThrottle()]
+        return [MediaPollingRateThrottle()]
 
     def get(self, request):
         qs = MultimediaJob.objects.filter(owner=request.user)
         job_type = request.query_params.get('job_type')
-        lesson_id = request.query_params.get('lesson_id')
+        lesson_id_raw = request.query_params.get('lesson_id')
         if job_type in (MultimediaJob.JobType.VIDEO, MultimediaJob.JobType.PODCAST):
             qs = qs.filter(job_type=job_type)
-        if lesson_id:
+        if lesson_id_raw:
+            lesson_id, err = parse_positive_int(lesson_id_raw, 'lesson_id')
+            if err:
+                return err
             qs = qs.filter(lesson_id=lesson_id)
         return Response({
             'jobs': MultimediaJobSerializer(qs[:25], many=True, context={'request': request}).data
@@ -181,13 +191,17 @@ class GenerateVideoView(APIView):
             idempotency_key=idem_key,
         )
 
-        if getattr(settings, 'USE_CELERY', True) or getattr(settings, 'CELERY_TASK_ALWAYS_EAGER', False):
+        if getattr(settings, 'CELERY_TASK_ALWAYS_EAGER', False):
+            async_res = generate_video_task.delay(str(video_task.id))
+            video_task.celery_task_id = str(getattr(async_res, 'id', '') or '')
+            video_task.save(update_fields=['celery_task_id'])
+        elif getattr(settings, 'USE_CELERY', True) and is_redis_broker_reachable():
             async_res = generate_video_task.delay(str(video_task.id))
             video_task.celery_task_id = str(getattr(async_res, 'id', '') or '')
             video_task.save(update_fields=['celery_task_id'])
         else:
             video_task.status = VideoTask.Status.FAILED
-            video_task.error_message = 'Background worker queue is disabled.'
+            video_task.error_message = 'Background worker broker (Redis) is unreachable. Use /api/media/jobs/.'
             video_task.save(update_fields=['status', 'error_message'])
             return Response(
                 VideoTaskStatusSerializer(video_task, context={'request': request}).data,
@@ -309,9 +323,13 @@ class GeneratePodcastView(APIView):
 
         resource_id = None
         if lesson:
-            count = Resource.objects.filter(lesson=lesson, resource_type=Resource.ResourceType.AUDIO).count()
+            count = Resource.objects.filter(
+                lesson=lesson, resource_type=Resource.ResourceType.AUDIO,
+            ).count()
             rec = Resource.objects.create(
                 lesson=lesson,
+                enrollment=lesson.enrollment or (enrollment if data.get('enrollment_id') else None),
+                owner=request.user,
                 resource_type=Resource.ResourceType.AUDIO,
                 title=f"{res['episode_title']} (#{count + 1})",
                 content_text=res['summary'],
@@ -369,10 +387,79 @@ class GeneratePodcastView(APIView):
         })
 
 
-class ProtectedMediaView(APIView):
-    """Serves MEDIA_ROOT files when DEBUG=False with path-traversal AND ownership authorization."""
+def _sign_media_stream(user_id: int, rel_path: str, exp: int) -> str:
+    payload = f'{user_id}|{rel_path}|{exp}'.encode('utf-8')
+    return hmac.new(settings.SECRET_KEY.encode('utf-8'), payload, hashlib.sha256).hexdigest()
+
+
+def _user_can_access_media(user, normalized: str) -> bool:
+    if not user or not user.is_authenticated or not user.is_active:
+        return False
+    if user.is_staff or user.is_superuser:
+        return True
+    if User.objects.filter(pk=user.pk, avatar=normalized).exists():
+        return True
+    if VideoTask.objects.filter(owner=user, video_file=normalized).exists():
+        return True
+    if MultimediaJob.objects.filter(
+        Q(artifact_file=normalized) | Q(captions_file=normalized),
+        owner=user,
+    ).exists():
+        return True
+    res = Resource.objects.select_related(
+        'lesson__module__course', 'lesson__module__enrollment', 'lesson__enrollment', 'enrollment', 'owner',
+    ).filter(file=normalized).first()
+    if res and user_has_resource_access(user, res):
+        return True
+    if normalized.endswith('.vtt'):
+        sibling_mp4 = normalized[:-4] + '.mp4'
+        res = Resource.objects.select_related(
+            'lesson__module__course', 'lesson__module__enrollment', 'lesson__enrollment', 'enrollment', 'owner',
+        ).filter(file=sibling_mp4).first()
+        if res and user_has_resource_access(user, res):
+            return True
+        if VideoTask.objects.filter(owner=user, video_file=sibling_mp4).exists():
+            return True
+    return False
+
+
+class MediaStreamTokenView(APIView):
+    """Issues a short-lived, single-resource HMAC stream URL for native HTTP 206 Range playback.
+
+    Avoids buffering entire MP4/MP3 files in browser RAM while NEVER exposing Bearer JWTs in URLs.
+    """
 
     permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        raw_path = str(request.data.get('rel_path') or request.data.get('url') or '').strip()
+        if '/api/media/' in raw_path:
+            raw_path = raw_path.split('/api/media/', 1)[1].split('?', 1)[0]
+        normalized = raw_path.replace('\\', '/').lstrip('/')
+        if not normalized or '..' in normalized.split('/'):
+            return Response({'detail': 'Invalid media path.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        media_root = Path(settings.MEDIA_ROOT).resolve()
+        target = (media_root / normalized).resolve()
+        if not target.is_relative_to(media_root) or not target.is_file():
+            return Response({'detail': 'File not found.'}, status=status.HTTP_404_NOT_FOUND)
+        if not _user_can_access_media(request.user, normalized):
+            return Response({'detail': 'File not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        ttl = 600  # 10 minutes
+        exp = int(time.time()) + ttl
+        sig = _sign_media_stream(request.user.id, normalized, exp)
+        stream_url = f'{settings.MEDIA_URL}{normalized}?uid={request.user.id}&exp={exp}&sig={sig}'
+        return Response({'stream_url': stream_url, 'expires_at': exp})
+
+
+class ProtectedMediaView(APIView):
+    """Serves MEDIA_ROOT files with path-traversal guard, ownership auth, HTTP 206 Range streaming.
+
+    Accepts either Bearer JWT auth OR a short-lived single-path HMAC stream signature (never JWT in URL).
+    """
+
+    permission_classes = [permissions.AllowAny]
 
     def get(self, request, rel_path: str):
         normalized = rel_path.replace('\\', '/').lstrip('/')
@@ -381,30 +468,26 @@ class ProtectedMediaView(APIView):
         if not target.is_relative_to(media_root) or not target.is_file():
             return Response({'detail': 'File not found.'}, status=status.HTTP_404_NOT_FOUND)
 
-        authorized = bool(request.user.is_staff or request.user.is_superuser)
-        if not authorized:
-            if User.objects.filter(pk=request.user.pk, avatar=normalized).exists():
-                authorized = True
-            elif VideoTask.objects.filter(owner=request.user, video_file=normalized).exists():
-                authorized = True
-            elif MultimediaJob.objects.filter(
-                Q(artifact_file=normalized) | Q(captions_file=normalized),
-                owner=request.user,
-            ).exists():
-                authorized = True
-            else:
-                res = Resource.objects.select_related('lesson__module__course').filter(file=normalized).first()
-                if res and user_has_lesson_access(request.user, res.lesson):
-                    authorized = True
-                elif normalized.endswith('.vtt'):
-                    sibling_mp4 = normalized[:-4] + '.mp4'
-                    res = Resource.objects.select_related('lesson__module__course').filter(file=sibling_mp4).first()
-                    if res and user_has_lesson_access(request.user, res.lesson):
-                        authorized = True
-                    elif VideoTask.objects.filter(owner=request.user, video_file=sibling_mp4).exists():
-                        authorized = True
+        actor = request.user if (request.user and request.user.is_authenticated) else None
+        if actor is None:
+            uid_raw = request.query_params.get('uid', '')
+            exp_raw = request.query_params.get('exp', '')
+            sig_raw = request.query_params.get('sig', '')
+            try:
+                uid = int(uid_raw)
+                exp = int(exp_raw)
+            except (TypeError, ValueError):
+                return Response({'detail': 'Authentication credentials were not provided.'}, status=status.HTTP_401_UNAUTHORIZED)
+            if exp < int(time.time()) or not sig_raw:
+                return Response({'detail': 'Stream token expired or invalid.'}, status=status.HTTP_401_UNAUTHORIZED)
+            expected_sig = _sign_media_stream(uid, normalized, exp)
+            if not hmac.compare_digest(expected_sig, sig_raw):
+                return Response({'detail': 'Invalid stream signature.'}, status=status.HTTP_403_FORBIDDEN)
+            actor = User.objects.filter(pk=uid, is_active=True).first()
+            if actor is None:
+                return Response({'detail': 'Invalid stream user.'}, status=status.HTTP_401_UNAUTHORIZED)
 
-        if not authorized:
+        if not _user_can_access_media(actor, normalized):
             return Response({'detail': 'File not found.'}, status=status.HTTP_404_NOT_FOUND)
 
         content_type, _ = mimetypes.guess_type(str(target))

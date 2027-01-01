@@ -15,10 +15,16 @@ function needsAuthenticatedFetch(rawUrl?: string | null): boolean {
 }
 
 /**
- * Resolves protected `/api/media/*` URLs via authenticated Axios blob fetch so native
- * `<video>`, `<track>`, and `<audio>` elements send the in-memory Bearer JWT without
- * exposing tokens in query strings or weakening ProtectedMediaView authorization.
+ * Resolves protected `/api/media/*` URLs securely without exposing Bearer JWTs in query strings:
+ * - For audio/video streams (`.mp4`, `.mp3`, `.webm`, `.wav`, `.m4a`): mints a short-lived,
+ *   single-path HMAC stream URL via `POST /api/media/stream-token/` so native `<video>`/`<audio>`
+ *   elements stream directly via HTTP `206 Partial Content` Range requests (no full-file RAM buffering!).
+ * - For `.vtt` caption tracks or images: falls back to authenticated Blob fetch.
  */
+function isStreamableMedia(rawUrl: string): boolean {
+  return /\.(mp4|mp3|webm|wav|m4a)(\?|$)/i.test(rawUrl);
+}
+
 export function useAuthenticatedMediaUrl(rawUrl?: string | null): AuthenticatedMediaState {
   const [state, setState] = useState<AuthenticatedMediaState>(() => ({
     url: rawUrl && !needsAuthenticatedFetch(rawUrl) ? rawUrl : '',
@@ -39,6 +45,26 @@ export function useAuthenticatedMediaUrl(rawUrl?: string | null): AuthenticatedM
     let cancelled = false;
     let objectUrl: string | null = null;
     setState({ url: '', loading: true, error: null });
+
+    if (isStreamableMedia(rawUrl)) {
+      api
+        .post<{ stream_url: string }>('/media/stream-token/', { url: rawUrl })
+        .then((res) => {
+          if (cancelled) return;
+          setState({ url: res.data.stream_url, loading: false, error: null });
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          setState({
+            url: '',
+            loading: false,
+            error: err?.response?.data?.detail || err?.message || 'Unable to authorize media stream.',
+          });
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
 
     api
       .get<Blob>(rawUrl, {

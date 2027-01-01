@@ -1,7 +1,8 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 import {
   assessmentAPI,
-  videoAPI,
+  mediaJobsAPI,
+  MultimediaJobResponse,
   resourceAPI,
   enrollmentAPI,
   progressAPI,
@@ -27,10 +28,13 @@ function topicId(enrollmentId: string | number | null, moduleIndex: number, topi
 interface GeneratedContent {
   lessonId: string | number;
   content: string;
+  reviewStatus?: string;
+  reviewFeedback?: string;
   generatedAt: string;
 }
 
 interface GeneratedQuiz {
+  quizSessionId?: string | null;
   questions: AssessmentQuestion[];
   generatedAt: string;
 }
@@ -69,9 +73,20 @@ export interface TopicProgressMeta {
 
 interface VideoTask {
   taskId: string;
-  status: 'pending' | 'processing' | 'completed' | 'failed';
+  status: 'queued' | 'pending' | 'processing' | 'completed' | 'failed' | 'cancelled';
+  progressPercent?: number;
+  progressMessage?: string;
+  currentStage?: string;
   videoUrl?: string;
   error?: string;
+}
+
+function mapJobStatus(status: MultimediaJobResponse['status']): VideoTask['status'] {
+  if (status === 'queued') return 'queued';
+  if (status === 'completed') return 'completed';
+  if (status === 'failed') return 'failed';
+  if (status === 'cancelled') return 'cancelled';
+  return 'processing';
 }
 
 interface RemediationItem {
@@ -118,10 +133,12 @@ export interface SyllabusState {
   cacheHydrating: Record<string, boolean>;
   contentErrors: Record<string, string>;
   quizLoading: Record<string, boolean>;
+  quizErrors: Record<string, string>;
   dynamicScriptLoading: Record<string, boolean>;
   dynamicScriptErrors: Record<string, string>;
   quizEvaluating: Record<string, boolean>;
   videoLoading: Record<string, boolean>;
+  videoErrors: Record<string, string>;
   resourcesLoading: Record<string, boolean>; // lessonId -> loading
   remediationLoading: Record<string, boolean>;
 }
@@ -151,10 +168,12 @@ const initialState: SyllabusState = {
   cacheHydrating: {},
   contentErrors: {},
   quizLoading: {},
+  quizErrors: {},
   dynamicScriptLoading: {},
   dynamicScriptErrors: {},
   quizEvaluating: {},
   videoLoading: {},
+  videoErrors: {},
   resourcesLoading: {},
   remediationLoading: {},
 };
@@ -381,6 +400,7 @@ export const evaluateTopicQuiz = createAsyncThunk(
       enrollmentId: string | number;
       moduleId: string | number;
       lessonId?: string | number;
+      quizSessionId?: string | null;
       questionIds: Array<string | number>;
       answers: string[];
       moduleIndex: number;
@@ -393,7 +413,8 @@ export const evaluateTopicQuiz = createAsyncThunk(
         enrollment_id: data.enrollmentId,
         module_id: data.moduleId,
         lesson_id: data.lessonId,
-        question_ids: data.questionIds as number[], // Cast to satisfy API interface
+        quiz_session_id: data.quizSessionId ?? undefined,
+        question_ids: data.questionIds as number[],
         answers: data.answers,
       });
       return {
@@ -415,23 +436,25 @@ export const generateVideo = createAsyncThunk(
     data: {
       topicName: string;
       lessonId?: string | number;
+      enrollmentId?: string | number;
       moduleIndex: number;
       topicIndex: number;
     },
     { rejectWithValue }
   ) => {
     try {
-      const response = await videoAPI.generate({
+      const job = await mediaJobsAPI.create({
+        job_type: 'video',
         topic: data.topicName,
-        lesson_id: data.lessonId as number, // Cast to satisfy API interface
+        lesson_id: data.lessonId,
+        enrollment_id: data.enrollmentId,
       });
       return {
-        taskId: response.task_id,
+        job,
         moduleIndex: data.moduleIndex,
         topicIndex: data.topicIndex,
       };
     } catch (error: any) {
-      console.error('❌ Video generation failed:', error);
       return rejectWithValue(
         error.response?.data?.error || 'Failed to start video generation'
       );
@@ -450,17 +473,42 @@ export const pollVideoStatus = createAsyncThunk(
     { rejectWithValue }
   ) => {
     try {
-      const response = await videoAPI.getStatus(data.taskId);
+      const job = await mediaJobsAPI.get(data.taskId);
       return {
-        ...response,
+        job,
         taskId: data.taskId,
         moduleIndex: data.moduleIndex,
         topicIndex: data.topicIndex,
       };
     } catch (error: any) {
-      console.error('❌ Video status poll failed:', error);
       return rejectWithValue(
-        error.response?.data?.error || 'Failed to check video status'
+        error.response?.data?.detail || error.response?.data?.error || 'Failed to check video status'
+      );
+    }
+  }
+);
+
+export const cancelVideoJob = createAsyncThunk(
+  'syllabus/cancelVideoJob',
+  async (
+    data: {
+      taskId: string;
+      moduleIndex: number;
+      topicIndex: number;
+    },
+    { rejectWithValue }
+  ) => {
+    try {
+      const job = await mediaJobsAPI.cancel(data.taskId);
+      return {
+        job,
+        taskId: data.taskId,
+        moduleIndex: data.moduleIndex,
+        topicIndex: data.topicIndex,
+      };
+    } catch (error: any) {
+      return rejectWithValue(
+        error.response?.data?.detail || error.response?.data?.error || 'Failed to cancel video job'
       );
     }
   }
@@ -681,6 +729,8 @@ const syllabusSlice = createSlice({
           state.generatedContent[key] = {
             lessonId: action.payload.lesson_id,
             content: action.payload.content,
+            reviewStatus: action.payload.review_status,
+            reviewFeedback: action.payload.review_feedback,
             generatedAt: new Date().toISOString(),
           };
           if (Array.isArray(action.payload.remediation_notes) && action.payload.remediation_notes.length > 0) {
@@ -736,6 +786,8 @@ const syllabusSlice = createSlice({
         state.generatedContent[key] = {
           lessonId: action.payload.lesson_id,
           content: action.payload.content,
+          reviewStatus: action.payload.review_status,
+          reviewFeedback: action.payload.review_feedback,
           generatedAt: new Date().toISOString(),
         };
         if (action.payload.lesson_progress) {
@@ -762,11 +814,13 @@ const syllabusSlice = createSlice({
       .addCase(generateTopicQuiz.pending, (state, action) => {
         const key = topicId(state.enrollmentId, action.meta.arg.moduleIndex, action.meta.arg.topicIndex);
         state.quizLoading[key] = true;
+        delete state.quizErrors[key];
       })
       .addCase(generateTopicQuiz.fulfilled, (state, action) => {
         const key = topicId(state.enrollmentId, action.payload.moduleIndex, action.payload.topicIndex);
         state.quizLoading[key] = false;
         state.generatedQuizzes[key] = {
+          quizSessionId: action.payload.quiz_session_id ?? null,
           questions: action.payload.questions,
           generatedAt: new Date().toISOString(),
         };
@@ -774,6 +828,7 @@ const syllabusSlice = createSlice({
       .addCase(generateTopicQuiz.rejected, (state, action) => {
         const key = topicId(state.enrollmentId, action.meta.arg.moduleIndex, action.meta.arg.topicIndex);
         state.quizLoading[key] = false;
+        state.quizErrors[key] = (action.payload as string) || 'Failed to generate quiz';
       });
 
     // generateDynamicScript
@@ -806,12 +861,17 @@ const syllabusSlice = createSlice({
       .addCase(evaluateTopicQuiz.pending, (state, action) => {
         const key = topicId(state.enrollmentId, action.meta.arg.moduleIndex, action.meta.arg.topicIndex);
         state.quizEvaluating[key] = true;
+        delete state.quizErrors[key];
       })
       .addCase(evaluateTopicQuiz.fulfilled, (state, action) => {
         const key = topicId(state.enrollmentId, action.payload.moduleIndex, action.payload.topicIndex);
         const ev = action.payload.evaluation;
         const passed = typeof ev.passed === 'boolean' ? ev.passed : ev.score_percent >= (ev.pass_threshold ?? 80);
         state.quizEvaluating[key] = false;
+        // Single-use QuizSession is consumed on evaluation; retries must fetch a fresh quiz session.
+        if (state.generatedQuizzes[key]) {
+          state.generatedQuizzes[key].quizSessionId = null;
+        }
         state.quizResults[key] = {
           score: ev.score,
           scorePercent: ev.score_percent,
@@ -839,41 +899,67 @@ const syllabusSlice = createSlice({
       .addCase(evaluateTopicQuiz.rejected, (state, action) => {
         const key = topicId(state.enrollmentId, action.meta.arg.moduleIndex, action.meta.arg.topicIndex);
         state.quizEvaluating[key] = false;
+        state.quizErrors[key] = (action.payload as string) || 'Failed to evaluate quiz';
       });
 
-    // generateVideo
+    // generateVideo (unified MultimediaJob API)
     builder
       .addCase(generateVideo.pending, (state, action) => {
         const key = topicId(state.enrollmentId, action.meta.arg.moduleIndex, action.meta.arg.topicIndex);
         state.videoLoading[key] = true;
+        delete state.videoErrors[key];
       })
       .addCase(generateVideo.fulfilled, (state, action) => {
         const key = topicId(state.enrollmentId, action.payload.moduleIndex, action.payload.topicIndex);
+        const job = action.payload.job;
         state.videoLoading[key] = false;
         state.videoTasks[key] = {
-          taskId: action.payload.taskId,
-          status: 'pending',
+          taskId: job.id,
+          status: mapJobStatus(job.status),
+          progressPercent: job.progress_percent,
+          progressMessage: job.progress_message,
+          currentStage: job.current_stage,
+          videoUrl: job.artifact_url || undefined,
+          error: job.error_message || undefined,
         };
       })
       .addCase(generateVideo.rejected, (state, action) => {
         const key = topicId(state.enrollmentId, action.meta.arg.moduleIndex, action.meta.arg.topicIndex);
         state.videoLoading[key] = false;
+        state.videoErrors[key] = (action.payload as string) || 'Failed to start video generation';
       });
 
     // pollVideoStatus
-    builder.addCase(pollVideoStatus.fulfilled, (state, action) => {
-      const key = topicId(state.enrollmentId, action.payload.moduleIndex, action.payload.topicIndex);
-      const existing = state.videoTasks[key];
-      if (existing) {
-        existing.status = action.payload.status;
+    builder
+      .addCase(pollVideoStatus.fulfilled, (state, action) => {
+        const key = topicId(state.enrollmentId, action.payload.moduleIndex, action.payload.topicIndex);
+        const job = action.payload.job;
+        state.videoTasks[key] = {
+          taskId: job.id,
+          status: mapJobStatus(job.status),
+          progressPercent: job.progress_percent,
+          progressMessage: job.progress_message,
+          currentStage: job.current_stage,
+          videoUrl: job.artifact_url || undefined,
+          error: job.status === 'failed' ? (job.error_message || 'Video generation failed') : undefined,
+        };
+      })
+      .addCase(pollVideoStatus.rejected, (state, action) => {
+        const key = topicId(state.enrollmentId, action.meta.arg.moduleIndex, action.meta.arg.topicIndex);
+        state.videoErrors[key] = (action.payload as string) || 'Failed to check video status';
+      });
 
-        if (action.payload.status === 'completed') {
-          existing.videoUrl = action.payload.video_url;
-        }
-        if (action.payload.status === 'failed') {
-          existing.error = action.payload.error_message || action.payload.error || 'Video generation failed';
-        }
-      }
+    // cancelVideoJob
+    builder.addCase(cancelVideoJob.fulfilled, (state, action) => {
+      const key = topicId(state.enrollmentId, action.payload.moduleIndex, action.payload.topicIndex);
+      const job = action.payload.job;
+      state.videoTasks[key] = {
+        taskId: job.id,
+        status: mapJobStatus(job.status),
+        progressPercent: job.progress_percent,
+        progressMessage: job.progress_message || 'Cancelled by user.',
+        currentStage: job.current_stage,
+      };
     });
 
     // fetchResources
@@ -1095,6 +1181,18 @@ export const selectTopicContentError = (
   moduleIndex: number,
   topicIndex: number
 ) => state.syllabus.contentErrors[topicId(state.syllabus.enrollmentId, moduleIndex, topicIndex)];
+
+export const selectQuizError = (
+  state: { syllabus: SyllabusState },
+  moduleIndex: number,
+  topicIndex: number
+) => state.syllabus.quizErrors[topicId(state.syllabus.enrollmentId, moduleIndex, topicIndex)] || null;
+
+export const selectVideoError = (
+  state: { syllabus: SyllabusState },
+  moduleIndex: number,
+  topicIndex: number
+) => state.syllabus.videoErrors[topicId(state.syllabus.enrollmentId, moduleIndex, topicIndex)] || null;
 
 export const selectRemediationLoading = (
   state: { syllabus: SyllabusState },

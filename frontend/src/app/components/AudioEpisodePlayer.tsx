@@ -35,7 +35,7 @@ interface AudioEpisodePlayerProps {
 }
 
 function fmtTime(sec: number): string {
-  const s = Math.max(0, Math.floor(sec || 0));
+  const s = Math.max(0, Math.round(sec || 0));
   const m = Math.floor(s / 60);
   const r = s % 60;
   return `${m}:${r.toString().padStart(2, '0')}`;
@@ -69,16 +69,24 @@ export function AudioEpisodePlayer({
 
   useEffect(() => {
     const el = audioRef.current;
-    if (!el) return;
-    try {
-      const saved = Number(localStorage.getItem(resumeKey) || '0');
-      if (Number.isFinite(saved) && saved > 2) {
-        el.currentTime = saved;
+    if (!el || !audioMedia.url) return;
+    const applyResume = () => {
+      try {
+        const saved = Number(localStorage.getItem(resumeKey) || '0');
+        if (Number.isFinite(saved) && saved > 2 && (!el.duration || saved < el.duration - 1)) {
+          el.currentTime = saved;
+        }
+      } catch {
+        // Ignore storage errors
       }
-    } catch {
-      // Ignore storage errors
+    };
+    if (el.readyState >= 1) {
+      applyResume();
+    } else {
+      el.addEventListener('loadedmetadata', applyResume, { once: true });
+      return () => el.removeEventListener('loadedmetadata', applyResume);
     }
-  }, [resumeKey]);
+  }, [resumeKey, audioMedia.url]);
 
   const handleTimeUpdate = () => {
     const el = audioRef.current;

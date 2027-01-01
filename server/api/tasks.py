@@ -59,11 +59,17 @@ def execute_multimedia_video_job(job_id: str) -> None:
         rel_vtt = os.path.relpath(res['vtt_path'], settings.MEDIA_ROOT).replace(os.sep, '/')
         file_size = os.path.getsize(res['mp4_path']) if os.path.exists(res['mp4_path']) else 0
 
+        if is_job_cancelled(str(job.id)):
+            mark_job_cancelled(job_id)
+            return
+
         resource = None
         if job.lesson:
             count = Resource.objects.filter(lesson=job.lesson, resource_type=Resource.ResourceType.VIDEO).count()
             resource = Resource.objects.create(
                 lesson=job.lesson,
+                enrollment=job.enrollment or job.lesson.enrollment,
+                owner=job.owner,
                 resource_type=Resource.ResourceType.VIDEO,
                 title=f'{job.topic} - Video #{count + 1}',
                 content_text=res['storyboard'].get('learning_objective', ''),
@@ -119,10 +125,10 @@ def execute_multimedia_video_job(job_id: str) -> None:
 
 
 def execute_multimedia_podcast_job(job_id: str) -> None:
-    """Execute redesigned chaptered PodcastService for a MultimediaJob."""
+    """Execute redesigned chaptered PodcastService for a MultimediaJob (honors format_mode & cancel)."""
     from api.models import ActivityLog, MultimediaJob, Resource
     from api.services.mastery_service import build_learner_mastery_brief
-    from api.services.media_jobs import mark_job_cancelled, mark_job_failed, update_job_stage
+    from api.services.media_jobs import is_job_cancelled, mark_job_cancelled, mark_job_failed, update_job_stage
     from api.services.podcast_service import get_podcast_service
 
     job = MultimediaJob.objects.select_related('owner', 'lesson__module__course', 'enrollment').filter(pk=job_id).first()
@@ -144,6 +150,9 @@ def execute_multimedia_podcast_job(job_id: str) -> None:
         if job.owner and job.lesson:
             mastery_brief = build_learner_mastery_brief(job.owner, job.lesson.module.course).get('prompt_summary', '')
 
+        def _check_cancel():
+            return is_job_cancelled(str(job.id))
+
         res = get_podcast_service().generate_podcast(
             text=text,
             instruction=params.get('instruction') or None,
@@ -154,11 +163,17 @@ def execute_multimedia_podcast_job(job_id: str) -> None:
             difficulty=difficulty,
             mastery_brief=mastery_brief,
             length_mode=params.get('length_mode', 'standard'),
+            format_mode=params.get('format_mode', 'detailed_discussion'),
             voice1=params.get('voice1') or None,
             voice2=params.get('voice2') or None,
             user=job.owner,
             progress_cb=lambda **kw: update_job_stage(str(job.id), **kw),
+            cancel_cb=_check_cancel,
         )
+        if _check_cancel():
+            mark_job_cancelled(job_id)
+            return
+
         rel_mp3 = os.path.relpath(res['audio_path'], settings.MEDIA_ROOT).replace(os.sep, '/')
         file_size = os.path.getsize(res['audio_path']) if os.path.exists(res['audio_path']) else 0
 
@@ -167,6 +182,8 @@ def execute_multimedia_podcast_job(job_id: str) -> None:
             count = Resource.objects.filter(lesson=job.lesson, resource_type=Resource.ResourceType.AUDIO).count()
             resource = Resource.objects.create(
                 lesson=job.lesson,
+                enrollment=job.enrollment or job.lesson.enrollment,
+                owner=job.owner,
                 resource_type=Resource.ResourceType.AUDIO,
                 title=f"{res['episode_title']} (#{count + 1})",
                 content_text=res['summary'],
@@ -204,6 +221,18 @@ def execute_multimedia_podcast_job(job_id: str) -> None:
             mark_completed_stage='synthesizing_audio',
             extra_fields={
                 'artifact_file': rel_mp3,
+                'storyboard_data': {
+                    'schema_version': '2.0',
+                    'episode_title': res['episode_title'],
+                    'summary': res['summary'],
+                    'key_takeaways': res['key_takeaways'],
+                    'person1': res['person1'],
+                    'person2': res['person2'],
+                    'voice1': res['voice1'],
+                    'voice2': res['voice2'],
+                    'format_mode': params.get('format_mode', 'detailed_discussion'),
+                    'tts_model': res['tts_model'],
+                },
                 'transcript_data': res['transcript'],
                 'chapters_data': res['chapters'],
                 'quality_report': {
@@ -225,6 +254,8 @@ def execute_multimedia_podcast_job(job_id: str) -> None:
             description=f'Generated chaptered episode via Gemini TTS ({res["duration_seconds"]}s).',
             metadata={'job_id': str(job.id), 'review_status': res['review_status']},
         )
+    except InterruptedError:
+        mark_job_cancelled(job_id)
     except Exception:
         logger.exception('MultimediaJob podcast %s failed', job_id)
         mark_job_failed(job_id, 'Podcast generation failed. Check server logs for details.')
@@ -290,6 +321,8 @@ def generate_video_task(self, task_id: str):
             file_size = os.path.getsize(res['mp4_path']) if os.path.exists(res['mp4_path']) else 0
             Resource.objects.create(
                 lesson=video_task.lesson,
+                enrollment=video_task.lesson.enrollment,
+                owner=video_task.owner,
                 resource_type=Resource.ResourceType.VIDEO,
                 title=f'{video_task.topic} - Video #{existing_count + 1}',
                 content_text=res['storyboard'].get('learning_objective', ''),

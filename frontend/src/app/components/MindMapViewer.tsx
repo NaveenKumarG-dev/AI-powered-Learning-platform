@@ -36,7 +36,7 @@ interface Point {
 
 function bezier(start: Point, end: Point): string {
   const dx = Math.abs(end.x - start.x);
-  return `M ${start.x} ${start.y} C ${start.x + dx * 0.5} ${start.y}, ${end.x - dx * 0.5} ${end.y}, ${end.x} ${end.y}`;
+  return `M ${start.x} ${start.y} C ${start.x + dx * 0.42} ${start.y}, ${end.x - dx * 0.42} ${end.y}, ${end.x} ${end.y}`;
 }
 
 /**
@@ -197,7 +197,7 @@ export function MindMapViewer({
 
         {/* Branches */}
         {rootExpanded && (
-          <div className="flex flex-col gap-5" role="list">
+          <div className="flex flex-col gap-7" role="list">
             {data.branches.map((branch, bIdx) => {
               const isOpen = !!expandedBranches[bIdx];
               const match = findConcept(branch.name);

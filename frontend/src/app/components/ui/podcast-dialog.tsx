@@ -1,7 +1,14 @@
-import React, { useState } from 'react';
-import { podcastAPI, getMediaUrl } from '../../../services/api';
+import React, { useState, useRef, useEffect } from 'react';
+import {
+  podcastAPI,
+  mediaJobsAPI,
+  getMediaUrl,
+  type PodcastFormatMode,
+  type MultimediaJobResponse,
+} from '../../../services/api';
 import { Loader2, Headphones, ChevronRight } from 'lucide-react';
 import { AudioEpisodePlayer } from '../AudioEpisodePlayer';
+import { PODCAST_FORMAT_OPTIONS } from '../podcastFormats';
 import { Button } from './button';
 import {
   Dialog,
@@ -46,10 +53,22 @@ export function PodcastDialog({
   const [customPerson2, setCustomPerson2] = useState<string>('');
   const [scenarioOptions, setScenarioOptions] = useState<string[]>([]);
   const [customScenario, setCustomScenario] = useState<string>('');
+  const [formatMode, setFormatMode] = useState<PodcastFormatMode>('detailed_discussion');
+  const [activeJob, setActiveJob] = useState<MultimediaJobResponse | null>(null);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [episodeMeta, setEpisodeMeta] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const pollTimerRef = useRef<number | null>(null);
+
+  const stopPolling = React.useCallback(() => {
+    if (pollTimerRef.current !== null) {
+      window.clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => stopPolling, [stopPolling]);
 
   const loadPersonaOptions = React.useCallback(async () => {
     setLoading(true);
@@ -122,98 +141,122 @@ export function PodcastDialog({
     setCurrentStep('custom-scenario');
   };
 
+  const startPodcastJob = async (scenario: string, fallbackStep: Step) => {
+    setCurrentStep('generating');
+    setLoading(true);
+    setError(null);
+    stopPolling();
+
+    try {
+      const job = await mediaJobsAPI.create({
+        job_type: 'podcast',
+        topic: topicName,
+        text: content,
+        instruction: scenario,
+        person1: selectedPersonas?.person1,
+        person2: selectedPersonas?.person2,
+        lesson_id: lessonId,
+        enrollment_id: enrollmentId,
+        format_mode: formatMode,
+      });
+      setActiveJob(job);
+
+      const handleTerminal = (j: MultimediaJobResponse) => {
+        stopPolling();
+        setLoading(false);
+        if (j.status === 'completed' && j.artifact_url) {
+          const sb = j.storyboard_data || {};
+          setAudioUrl(j.artifact_url);
+          setEpisodeMeta({
+            episode_title: sb.episode_title || `${topicName} — Podcast`,
+            summary: sb.summary,
+            key_takeaways: sb.key_takeaways || [],
+            person1: sb.person1 || selectedPersonas?.person1,
+            person2: sb.person2 || selectedPersonas?.person2,
+            chapters: j.chapters_data || [],
+            transcript: j.transcript_data || [],
+            duration_seconds: j.duration_seconds,
+            tts_model: sb.tts_model || j.quality_report?.tts_model,
+          });
+          setCurrentStep('complete');
+          if (onPodcastGenerated && selectedPersonas) {
+            onPodcastGenerated({
+              audioUrl: j.artifact_url,
+              personas: selectedPersonas,
+              scenario,
+              generatedAt: new Date().toISOString(),
+            });
+          }
+          if (onComplete && lessonId) {
+            onComplete();
+          }
+        } else if (j.status === 'cancelled') {
+          setError('Podcast generation was cancelled.');
+          setCurrentStep(fallbackStep);
+        } else if (j.status === 'failed') {
+          setError(j.error_message || 'Podcast generation failed.');
+          setCurrentStep(fallbackStep);
+        }
+      };
+
+      if (job.status === 'completed' || job.status === 'failed' || job.status === 'cancelled') {
+        handleTerminal(job);
+        return;
+      }
+
+      pollTimerRef.current = window.setInterval(async () => {
+        try {
+          const updated = await mediaJobsAPI.get(job.id);
+          setActiveJob(updated);
+          if (
+            updated.status === 'completed' ||
+            updated.status === 'failed' ||
+            updated.status === 'cancelled'
+          ) {
+            handleTerminal(updated);
+          }
+        } catch (pollErr: any) {
+          stopPolling();
+          setLoading(false);
+          setError(pollErr?.response?.data?.detail || 'Failed to check podcast job status.');
+          setCurrentStep(fallbackStep);
+        }
+      }, 3000);
+    } catch (err: any) {
+      setError(err.response?.data?.error || 'Failed to start podcast job');
+      setCurrentStep(fallbackStep);
+      setLoading(false);
+    }
+  };
+
+  const handleCancelJob = async () => {
+    if (!activeJob) return;
+    try {
+      const updated = await mediaJobsAPI.cancel(activeJob.id);
+      setActiveJob(updated);
+      stopPolling();
+      setLoading(false);
+      setError('Podcast generation cancelled.');
+      setCurrentStep('scenarios');
+    } catch (err: any) {
+      setError(err?.response?.data?.detail || 'Failed to cancel podcast job.');
+    }
+  };
+
   const handleCustomScenarioSubmit = async () => {
     if (!customScenario.trim()) {
       setError('Please enter a scenario description');
       return;
     }
-
-    const scenario = customScenario.trim();
-    setCurrentStep('generating');
-    setLoading(true);
-    setError(null);
-
-    try {
-      const response = await podcastAPI.generatePodcast({
-        text: content,
-        instruction: scenario,
-        person1: selectedPersonas?.person1,
-        person2: selectedPersonas?.person2,
-        lesson_id: lessonId,
-        topic_name: topicName,
-        enrollment_id: enrollmentId,
-      });
-
-      setAudioUrl(response.audio_url);
-      setEpisodeMeta(response);
-      setCurrentStep('complete');
-
-      // Notify parent component
-      if (onPodcastGenerated && selectedPersonas) {
-        onPodcastGenerated({
-          audioUrl: response.audio_url,
-          personas: selectedPersonas,
-          scenario,
-          generatedAt: new Date().toISOString(),
-        });
-      }
-
-      // Trigger refresh callback if lesson is linked
-      if (onComplete && lessonId) {
-        onComplete();
-      }
-    } catch (err: any) {
-      setError(err.response?.data?.error || 'Failed to generate podcast');
-      setCurrentStep('custom-scenario');
-    } finally {
-      setLoading(false);
-    }
+    await startPodcastJob(customScenario.trim(), 'custom-scenario');
   };
 
   const handleScenarioSelect = async (scenario: string) => {
-    setCurrentStep('generating');
-    setLoading(true);
-    setError(null);
-
-    try {
-      const response = await podcastAPI.generatePodcast({
-        text: content,
-        instruction: scenario,
-        person1: selectedPersonas?.person1,
-        person2: selectedPersonas?.person2,
-        lesson_id: lessonId,
-        topic_name: topicName,
-        enrollment_id: enrollmentId,
-      });
-
-      setAudioUrl(response.audio_url);
-      setEpisodeMeta(response);
-      setCurrentStep('complete');
-
-      // Notify parent component
-      if (onPodcastGenerated && selectedPersonas) {
-        onPodcastGenerated({
-          audioUrl: response.audio_url,
-          personas: selectedPersonas,
-          scenario,
-          generatedAt: new Date().toISOString(),
-        });
-      }
-
-      // Trigger refresh callback if lesson is linked
-      if (onComplete && lessonId) {
-        onComplete();
-      }
-    } catch (err: any) {
-      setError(err.response?.data?.error || 'Failed to generate podcast');
-      setCurrentStep('scenarios');
-    } finally {
-      setLoading(false);
-    }
+    await startPodcastJob(scenario, 'scenarios');
   };
 
   const handleClose = () => {
-    // Reset state when closing
+    stopPolling();
     setCurrentStep('personas');
     setPersonaOptions([]);
     setSelectedPersonas(null);
@@ -221,9 +264,11 @@ export function PodcastDialog({
     setCustomPerson2('');
     setScenarioOptions([]);
     setCustomScenario('');
+    setActiveJob(null);
     setAudioUrl(null);
     setEpisodeMeta(null);
     setError(null);
+    setLoading(false);
     onOpenChange(false);
   };
 
@@ -395,9 +440,29 @@ export function PodcastDialog({
                 Selected: <span className="font-medium">{selectedPersonas?.person1}</span> and{' '}
                 <span className="font-medium">{selectedPersonas?.person2}</span>
               </p>
-              <p className="text-sm text-gray-500 mb-4">
+              <p className="text-sm text-gray-500 mb-3">
                 How should they approach the topic?
               </p>
+              <div className="mb-4">
+                <p className="text-xs font-semibold text-gray-700 mb-2">Learning Format</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {PODCAST_FORMAT_OPTIONS.map((fmt) => (
+                    <button
+                      key={fmt.value}
+                      type="button"
+                      onClick={() => setFormatMode(fmt.value)}
+                      className={`p-2.5 rounded-lg border text-left transition-colors ${
+                        formatMode === fmt.value
+                          ? 'border-blue-600 bg-blue-50 text-blue-950'
+                          : 'border-gray-200 hover:border-gray-300 text-gray-800'
+                      }`}
+                    >
+                      <p className="text-xs font-semibold">{fmt.label}</p>
+                      <p className="text-[11px] text-gray-600 mt-0.5">{fmt.description}</p>
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
 
             <div className="space-y-2">
@@ -514,19 +579,35 @@ export function PodcastDialog({
 
         {/* Step: Generating */}
         {currentStep === 'generating' && (
-          <div className="flex flex-col items-center justify-center py-12">
+          <div className="flex flex-col items-center justify-center py-10 space-y-4">
             <div className="relative">
-              <Loader2 className="w-12 h-12 animate-spin text-blue-600 mb-4" />
-              <div className="absolute inset-0 blur-xl bg-blue-400 opacity-20 animate-pulse"></div>
+              <Loader2 className="w-12 h-12 animate-spin text-blue-600" />
             </div>
-            <h3 className="text-lg font-semibold text-gray-900 mb-2">
-              Creating Your Podcast
-            </h3>
-            <p className="text-sm text-gray-600 text-center max-w-md">
-              Generating conversation script and synthesizing audio...
-              <br />
-              This may take 2-5 minutes.
-            </p>
+            <div className="text-center space-y-1">
+              <h3 className="text-lg font-semibold text-gray-900">
+                Creating Your Podcast
+              </h3>
+              <p className="text-sm text-gray-600 max-w-md">
+                {activeJob?.progress_message || 'Generating conversation script and synthesizing audio...'}
+              </p>
+            </div>
+            <div className="w-full max-w-sm space-y-1.5">
+              <div className="flex items-center justify-between text-xs text-gray-600">
+                <span className="capitalize">{(activeJob?.current_stage || activeJob?.status || 'queued').replace(/_/g, ' ')}</span>
+                <span className="font-mono">{activeJob?.progress_percent ?? 0}%</span>
+              </div>
+              <div className="h-2 w-full rounded-full bg-gray-200 overflow-hidden">
+                <div
+                  className="h-full bg-blue-600 transition-all"
+                  style={{ width: `${Math.min(100, Math.max(4, activeJob?.progress_percent ?? 0))}%` }}
+                />
+              </div>
+            </div>
+            {activeJob && (
+              <Button variant="outline" size="sm" onClick={handleCancelJob}>
+                Cancel Job
+              </Button>
+            )}
           </div>
         )}
 

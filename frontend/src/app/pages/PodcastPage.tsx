@@ -1,7 +1,14 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Sidebar } from '../components/Sidebar';
 import { AudioEpisodePlayer } from '../components/AudioEpisodePlayer';
-import { podcastAPI, getMediaUrl } from '../../services/api';
+import { PODCAST_FORMAT_OPTIONS } from '../components/podcastFormats';
+import {
+  podcastAPI,
+  mediaJobsAPI,
+  getMediaUrl,
+  type PodcastFormatMode,
+  type MultimediaJobResponse,
+} from '../../services/api';
 
 interface PersonaOption {
   person1: string;
@@ -19,8 +26,20 @@ const PodcastPage: React.FC = () => {
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [episodeMeta, setEpisodeMeta] = useState<any>(null);
   const [lengthMode, setLengthMode] = useState<'concise' | 'standard'>('standard');
+  const [formatMode, setFormatMode] = useState<PodcastFormatMode>('detailed_discussion');
+  const [activeJob, setActiveJob] = useState<MultimediaJobResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const pollTimerRef = useRef<number | null>(null);
+
+  const stopPolling = () => {
+    if (pollTimerRef.current !== null) {
+      window.clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => stopPolling, []);
 
   const handleContentSubmit = async () => {
     if (!content.trim()) {
@@ -62,36 +81,105 @@ const PodcastPage: React.FC = () => {
     setCurrentStep('generating');
     setLoading(true);
     setError(null);
+    stopPolling();
 
     try {
-      const response = await podcastAPI.generatePodcast({
+      const topicTitle = content.trim().split('\n')[0].slice(0, 80) || 'Educational Podcast';
+      const job = await mediaJobsAPI.create({
+        job_type: 'podcast',
+        topic: topicTitle,
         text: content,
         instruction: scenario,
         person1: selectedPersonas?.person1,
         person2: selectedPersonas?.person2,
         length_mode: lengthMode,
+        format_mode: formatMode,
       });
+      setActiveJob(job);
 
-      setAudioUrl(response.audio_url);
-      setEpisodeMeta(response);
-      setCurrentStep('complete');
+      const finish = (j: MultimediaJobResponse) => {
+        stopPolling();
+        setLoading(false);
+        if (j.status === 'completed' && j.artifact_url) {
+          const sb = j.storyboard_data || {};
+          setAudioUrl(j.artifact_url);
+          setEpisodeMeta({
+            episode_title: sb.episode_title || 'Generated Educational Podcast',
+            summary: sb.summary,
+            key_takeaways: sb.key_takeaways || [],
+            person1: sb.person1 || selectedPersonas?.person1,
+            person2: sb.person2 || selectedPersonas?.person2,
+            chapters: j.chapters_data || [],
+            transcript: j.transcript_data || [],
+            duration_seconds: j.duration_seconds,
+            tts_model: sb.tts_model || j.quality_report?.tts_model,
+          });
+          setCurrentStep('complete');
+        } else if (j.status === 'cancelled') {
+          setError('Podcast generation was cancelled.');
+          setCurrentStep('scenarios');
+        } else {
+          setError(j.error_message || 'Failed to generate podcast');
+          setCurrentStep('scenarios');
+        }
+      };
+
+      if (job.status === 'completed' || job.status === 'failed' || job.status === 'cancelled') {
+        finish(job);
+        return;
+      }
+
+      pollTimerRef.current = window.setInterval(async () => {
+        try {
+          const updated = await mediaJobsAPI.get(job.id);
+          setActiveJob(updated);
+          if (
+            updated.status === 'completed' ||
+            updated.status === 'failed' ||
+            updated.status === 'cancelled'
+          ) {
+            finish(updated);
+          }
+        } catch (pollErr: any) {
+          stopPolling();
+          setLoading(false);
+          setError(pollErr?.response?.data?.detail || 'Failed to poll podcast status');
+          setCurrentStep('scenarios');
+        }
+      }, 3000);
     } catch (err: any) {
       setError(err.response?.data?.error || 'Failed to generate podcast');
       setCurrentStep('scenarios');
-    } finally {
       setLoading(false);
     }
   };
 
+  const handleCancelJob = async () => {
+    if (!activeJob) return;
+    try {
+      const updated = await mediaJobsAPI.cancel(activeJob.id);
+      setActiveJob(updated);
+      stopPolling();
+      setLoading(false);
+      setError('Podcast generation cancelled.');
+      setCurrentStep('scenarios');
+    } catch (err: any) {
+      setError(err?.response?.data?.detail || 'Failed to cancel podcast job');
+    }
+  };
+
   const resetFlow = () => {
+    stopPolling();
     setCurrentStep('input');
     setContent('');
     setPersonaOptions([]);
     setSelectedPersonas(null);
     setScenarioOptions([]);
+    setActiveJob(null);
     setAudioUrl(null);
     setEpisodeMeta(null);
     setError(null);
+    setLoading(false);
   };
 
   return (
@@ -242,7 +330,50 @@ const PodcastPage: React.FC = () => {
               Selected: <span className="font-semibold">{selectedPersonas?.person1}</span> and{' '}
               <span className="font-semibold">{selectedPersonas?.person2}</span>
             </p>
-            <p className="text-neutral-600 mb-6">Select the conversation style or focus</p>
+            <p className="text-neutral-600 mb-4">Select the conversation style or focus</p>
+            <div className="mb-5 space-y-3">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-neutral-600 mb-2">
+                  Learning Format
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {PODCAST_FORMAT_OPTIONS.map((fmt) => (
+                    <button
+                      key={fmt.value}
+                      type="button"
+                      onClick={() => setFormatMode(fmt.value)}
+                      className={`p-3 rounded-lg border text-left transition-colors ${
+                        formatMode === fmt.value
+                          ? 'border-neutral-900 bg-neutral-100 text-neutral-900'
+                          : 'border-neutral-200 hover:border-neutral-400 text-neutral-800'
+                      }`}
+                    >
+                      <p className="text-sm font-semibold">{fmt.label}</p>
+                      <p className="text-xs text-neutral-600 mt-0.5">{fmt.description}</p>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold uppercase tracking-wide text-neutral-600">
+                  Length:
+                </span>
+                {(['concise', 'standard'] as const).map((len) => (
+                  <button
+                    key={len}
+                    type="button"
+                    onClick={() => setLengthMode(len)}
+                    className={`px-3 py-1 rounded-md text-xs font-medium border ${
+                      lengthMode === len
+                        ? 'bg-neutral-900 text-white border-neutral-900'
+                        : 'bg-white text-neutral-700 border-neutral-300 hover:bg-neutral-50'
+                    }`}
+                  >
+                    {len === 'standard' ? 'Standard' : 'Concise'}
+                  </button>
+                ))}
+              </div>
+            </div>
             <div className="space-y-4">
               {scenarioOptions.map((option, index) => (
                 <button
@@ -284,14 +415,37 @@ const PodcastPage: React.FC = () => {
         {/* Step 4: Generating */}
         {currentStep === 'generating' && (
           <div className="bg-white rounded-lg shadow-sm p-6">
-            <div className="flex flex-col items-center justify-center py-12">
-              <div className="animate-spin rounded-full h-16 w-16 border-b-2 border-neutral-800 mb-4"></div>
-              <h2 className="text-xl font-bold text-neutral-900 mb-2">Generating Your Podcast</h2>
-              <p className="text-neutral-600 text-center">
-                Creating conversation script and synthesizing audio...
-                <br />
-                This may take a few minutes.
-              </p>
+            <div className="flex flex-col items-center justify-center py-10 space-y-4">
+              <div className="animate-spin rounded-full h-14 w-14 border-b-2 border-neutral-800"></div>
+              <div className="text-center">
+                <h2 className="text-xl font-bold text-neutral-900 mb-1">Generating Your Podcast</h2>
+                <p className="text-neutral-600 text-sm">
+                  {activeJob?.progress_message || 'Creating conversation script and synthesizing audio...'}
+                </p>
+              </div>
+              <div className="w-full max-w-sm space-y-1.5">
+                <div className="flex items-center justify-between text-xs text-neutral-600">
+                  <span className="capitalize">
+                    {(activeJob?.current_stage || activeJob?.status || 'queued').replace(/_/g, ' ')}
+                  </span>
+                  <span className="font-mono">{activeJob?.progress_percent ?? 0}%</span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-neutral-200 overflow-hidden">
+                  <div
+                    className="h-full bg-neutral-900 transition-all"
+                    style={{ width: `${Math.min(100, Math.max(4, activeJob?.progress_percent ?? 0))}%` }}
+                  />
+                </div>
+              </div>
+              {activeJob && (
+                <button
+                  type="button"
+                  onClick={handleCancelJob}
+                  className="px-4 py-1.5 border border-neutral-300 text-neutral-700 rounded-lg text-sm hover:bg-neutral-50"
+                >
+                  Cancel Job
+                </button>
+              )}
             </div>
           </div>
         )}

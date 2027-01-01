@@ -37,7 +37,20 @@ export const api: AxiosInstance = axios.create({
   timeout: 30_000,
 });
 
-api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
+api.interceptors.request.use(async (config: InternalAxiosRequestConfig) => {
+  let requestPath = config.url || '';
+  try {
+    requestPath = new URL(requestPath, API_BASE_URL.startsWith('http') ? API_BASE_URL : window.location.origin).pathname;
+  } catch {
+    // keep raw path
+  }
+  const isAuthEndpoint = /\/auth\/(login|register|logout|token\/refresh|password-reset)(\/|$)/i.test(requestPath);
+
+  // Eliminate noisy 401 bursts after hard page reloads: bootstrap ONE single-flight refresh
+  // BEFORE firing parallel authenticated requests when a session user marker exists in localStorage.
+  if (!inMemoryAccessToken && !isAuthEndpoint && typeof window !== 'undefined' && localStorage.getItem('user')) {
+    await performSingleFlightRefresh();
+  }
   if (inMemoryAccessToken && config.headers) {
     config.headers.Authorization = `Bearer ${inMemoryAccessToken}`;
   }

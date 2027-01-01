@@ -25,6 +25,7 @@ import {
   generateTopicQuiz,
   generateVideo,
   pollVideoStatus,
+  cancelVideoJob,
   fetchResources,
   selectResources,
   setActiveResourceView,
@@ -38,6 +39,7 @@ import {
   selectDynamicScript,
   selectDynamicScriptLoading,
   selectDynamicScriptError,
+  selectVideoError,
 } from '../../store/slices/syllabusSlice';
 import { Button } from './ui/button';
 import { ScrollArea } from './ui/scroll-area';
@@ -74,6 +76,9 @@ export function StudioPanel({ collapsed, onToggle }: StudioPanelProps) {
   const content = generatedContent[topicKey];
   const quiz = generatedQuizzes[topicKey];
   const videoTask = videoTasks[topicKey];
+  const videoError = useAppSelector((state) =>
+    isTopicView ? selectVideoError(state, mIdx, tIdx) : null
+  );
   const isContentLoading = !!contentLoading[topicKey];
   const isQuizLoading = !!quizLoading[topicKey];
   const isVideoLoading = !!videoLoading[topicKey];
@@ -141,10 +146,16 @@ export function StudioPanel({ collapsed, onToggle }: StudioPanelProps) {
     dispatch(generateCourseMindMap(eId));
   }, [dispatch, eId]);
 
-  // Poll video status
+  // Poll video status (MultimediaJob API)
   useEffect(() => {
     if (!videoTask || !isTopicView) return;
-    if (videoTask.status === 'completed' || videoTask.status === 'failed') return;
+    if (
+      videoTask.status === 'completed' ||
+      videoTask.status === 'failed' ||
+      videoTask.status === 'cancelled'
+    ) {
+      return;
+    }
 
     const interval = setInterval(() => {
       dispatch(
@@ -154,7 +165,7 @@ export function StudioPanel({ collapsed, onToggle }: StudioPanelProps) {
           topicIndex: tIdx,
         })
       );
-    }, 5000);
+    }, 3000);
 
     return () => clearInterval(interval);
   }, [videoTask, dispatch, mIdx, tIdx, isTopicView]);
@@ -217,11 +228,23 @@ export function StudioPanel({ collapsed, onToggle }: StudioPanelProps) {
       generateVideo({
         topicName: currentTopic.topic_name,
         lessonId: content?.lessonId,
+        enrollmentId: eId ?? undefined,
         moduleIndex: mIdx,
         topicIndex: tIdx,
       })
     );
-  }, [dispatch, currentTopic, content, mIdx, tIdx]);
+  }, [dispatch, currentTopic, content, eId, mIdx, tIdx]);
+
+  const handleCancelVideo = useCallback(() => {
+    if (!videoTask?.taskId) return;
+    dispatch(
+      cancelVideoJob({
+        taskId: videoTask.taskId,
+        moduleIndex: mIdx,
+        topicIndex: tIdx,
+      })
+    );
+  }, [dispatch, videoTask, mIdx, tIdx]);
 
   const handleGeneratePodcast = useCallback(() => {
     if (!content) return;
@@ -611,15 +634,60 @@ export function StudioPanel({ collapsed, onToggle }: StudioPanelProps) {
                   bgColor="bg-white"
                   hasData={
                     videoTask?.status === 'completed' ||
+                    videoTask?.status === 'failed' ||
+                    videoTask?.status === 'cancelled' ||
+                    !!videoError ||
                     resources.some(r => r.resource_type === 'video')
                   }
                   isLoading={
                     isVideoLoading ||
+                    videoTask?.status === 'queued' ||
                     videoTask?.status === 'pending' ||
                     videoTask?.status === 'processing'
                   }
                   onGenerate={handleGenerateVideo}
-                />
+                >
+                  {videoTask?.status === 'failed' && (
+                    <p className="text-[11px] text-red-700">
+                      {videoTask.error || 'Video generation failed.'}
+                    </p>
+                  )}
+                  {videoTask?.status === 'cancelled' && (
+                    <p className="text-[11px] text-amber-800">
+                      Video generation cancelled.
+                    </p>
+                  )}
+                  {videoError && (
+                    <p className="text-[11px] text-red-700">{videoError}</p>
+                  )}
+                </ToolCard>
+
+                {(videoTask?.status === 'queued' ||
+                  videoTask?.status === 'pending' ||
+                  videoTask?.status === 'processing') && (
+                  <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-3 space-y-2">
+                    <div className="flex items-center justify-between text-[11px] text-neutral-700">
+                      <span className="truncate pr-2">
+                        {videoTask.progressMessage || videoTask.currentStage || 'Queued...'}
+                      </span>
+                      <span className="font-mono shrink-0">{videoTask.progressPercent ?? 0}%</span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-neutral-200 overflow-hidden">
+                      <div
+                        className="h-full bg-neutral-900 transition-all"
+                        style={{ width: `${Math.min(100, Math.max(4, videoTask.progressPercent ?? 0))}%` }}
+                      />
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={handleCancelVideo}
+                      className="w-full h-7 text-xs"
+                    >
+                      Cancel Video Job
+                    </Button>
+                  </div>
+                )}
 
                 <ToolCard
                   icon={Headphones}
@@ -679,7 +747,7 @@ export function StudioPanel({ collapsed, onToggle }: StudioPanelProps) {
 
                 <ToolCard
                   icon={Sparkle}
-                  label="Dynamic Script"
+                  label="Study Guide"
                   bgColor="bg-white"
                   hasData={!!dynamicScript && dynamicScript.blocks.length > 0}
                   isLoading={isDynamicScriptLoading}

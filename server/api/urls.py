@@ -48,6 +48,7 @@ from .views import (
     LessonProgressViewSet,
     LessonViewSet,
     LogoutView,
+    MediaStreamTokenView,
     ModuleProgressViewSet,
     ModuleViewSet,
     MultimediaJobCancelView,
@@ -119,10 +120,11 @@ urlpatterns = [
     path('progress/study-heartbeat/', StudyHeartbeatView.as_view(), name='study-heartbeat'),
     path('admin/stats/', AdminStatsView.as_view(), name='admin-stats'),
 
-    # Shared Multimedia Jobs (Phase C: Video & Podcast)
+    # Shared Multimedia Jobs (Phase C: Video & Podcast) & Signed Range 206 Streaming
     path('media/jobs/', MultimediaJobListCreateView.as_view(), name='multimedia-jobs'),
     path('media/jobs/<uuid:job_id>/', MultimediaJobDetailView.as_view(), name='multimedia-job-detail'),
     path('media/jobs/<uuid:job_id>/cancel/', MultimediaJobCancelView.as_view(), name='multimedia-job-cancel'),
+    path('media/stream-token/', MediaStreamTokenView.as_view(), name='media-stream-token'),
 
     # Authenticated Media Serving (works when DEBUG=False)
     path('media/<path:rel_path>', ProtectedMediaView.as_view(), name='protected-media'),

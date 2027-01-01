@@ -389,6 +389,82 @@ export const adminAPI = {
   },
 };
 
+export type PodcastFormatMode =
+  | 'quick_concept'
+  | 'detailed_discussion'
+  | 'guided_revision'
+  | 'misconception_focus';
+
+export interface MultimediaJobResponse {
+  id: string;
+  job_type: 'video' | 'podcast';
+  topic: string;
+  lesson?: number | null;
+  enrollment?: number | null;
+  resource?: number | null;
+  status:
+    | 'queued'
+    | 'planning'
+    | 'validating'
+    | 'synthesizing_audio'
+    | 'rendering'
+    | 'final_validation'
+    | 'completed'
+    | 'failed'
+    | 'cancelled';
+  execution_backend: string;
+  progress_percent: number;
+  progress_message: string;
+  current_stage: string;
+  stages_completed: string[];
+  artifact_url?: string | null;
+  captions_url?: string | null;
+  storyboard_data?: any;
+  transcript_data?: any[];
+  chapters_data?: any[];
+  quality_report?: any;
+  duration_seconds?: number | null;
+  cancel_requested: boolean;
+  error_message: string;
+  created_at: string;
+  completed_at?: string | null;
+}
+
+export const mediaJobsAPI = {
+  create: async (data: {
+    job_type: 'video' | 'podcast';
+    topic: string;
+    lesson_id?: string | number;
+    enrollment_id?: string | number;
+    idempotency_key?: string;
+    theme?: 'editorial_warm' | 'academic_midnight' | 'clean_slate';
+    target_scenes?: number;
+    text?: string;
+    instruction?: string;
+    person1?: string;
+    person2?: string;
+    voice1?: string;
+    voice2?: string;
+    length_mode?: 'concise' | 'standard';
+    format_mode?: PodcastFormatMode;
+  }): Promise<MultimediaJobResponse> => {
+    const response = await api.post<MultimediaJobResponse>('/media/jobs/', data);
+    return response.data;
+  },
+  list: async (params?: { job_type?: 'video' | 'podcast'; lesson_id?: string | number }): Promise<{ jobs: MultimediaJobResponse[] }> => {
+    const response = await api.get<{ jobs: MultimediaJobResponse[] }>('/media/jobs/', { params });
+    return response.data;
+  },
+  get: async (jobId: string): Promise<MultimediaJobResponse> => {
+    const response = await api.get<MultimediaJobResponse>(`/media/jobs/${jobId}/`);
+    return response.data;
+  },
+  cancel: async (jobId: string): Promise<MultimediaJobResponse> => {
+    const response = await api.post<MultimediaJobResponse>(`/media/jobs/${jobId}/cancel/`, {});
+    return response.data;
+  },
+};
+
 export const videoAPI = {
   generate: async (data: { topic: string; lesson_id?: number; idempotency_key?: string }): Promise<any> => {
     const response = await api.post('/videos/generate/', data);
@@ -557,6 +633,7 @@ export interface InteractiveSampleResponse {
 }
 
 export interface TopicQuizResponse {
+  quiz_session_id?: string | null;
   questions: AssessmentQuestion[];
 }
 
@@ -684,6 +761,7 @@ export const assessmentAPI = {
     enrollment_id: string | number;
     module_id: string | number;
     lesson_id?: string | number;
+    quiz_session_id?: string | null;
     question_ids: number[];
     answers: string[];
   }): Promise<TopicEvaluationResponse> => {
@@ -833,6 +911,7 @@ export const podcastAPI = {
     voice1?: string;
     voice2?: string;
     length_mode?: 'concise' | 'standard';
+    format_mode?: PodcastFormatMode;
     lesson_id?: string | number;
     topic_name?: string;
     enrollment_id?: string | number;

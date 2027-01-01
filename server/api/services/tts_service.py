@@ -380,6 +380,7 @@ class GeminiTTSService:
         chapter_pause_s: float = 0.75,
         user=None,
         pace_seconds: float = 0.0,
+        cancel_cb=None,
     ) -> tuple[list[SpokenTurnSegment], list[dict[str, Any]], float, str]:
         """Synthesize multi-speaker turns with distinct voices and exact measured timestamps."""
         workdir = tempfile.mkdtemp(prefix='lp_dialogue_')
@@ -395,6 +396,8 @@ class GeminiTTSService:
             chap_wav = create_silence_wav(chapter_pause_s, os.path.join(workdir, 'pause_chapter.wav'))
 
             for idx, turn in enumerate(turns):
+                if cancel_cb and cancel_cb():
+                    raise InterruptedError('Podcast job cancelled by learner.')
                 text = (turn.get('text') or '').strip()
                 if not text:
                     continue

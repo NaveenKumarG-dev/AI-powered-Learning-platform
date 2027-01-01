@@ -56,12 +56,14 @@ export function TopicQuizOverlay({
     quizResults,
     quizLoading,
     quizEvaluating,
+    quizErrors,
     remediationLoading,
   } = useAppSelector((state) => state.syllabus);
 
   const content = generatedContent[topicKey];
   const quiz = generatedQuizzes[topicKey];
   const quizResult = quizResults[topicKey];
+  const quizError = quizErrors?.[topicKey] || null;
   const isQuizLoading = !!quizLoading[topicKey];
   const isQuizEvaluating = !!quizEvaluating[topicKey];
   const isRemediationLoading = !!remediationLoading[topicKey];
@@ -125,6 +127,7 @@ export function TopicQuizOverlay({
         enrollmentId,
         moduleId,
         lessonId: content?.lessonId,
+        quizSessionId: quiz.quizSessionId ?? undefined,
         questionIds,
         answers,
         moduleIndex,
@@ -138,18 +141,17 @@ export function TopicQuizOverlay({
     setQuizAnswers({});
     setRemediationTriggered(false);
     setHasSubmittedThisSession(false);
-    setStep('quiz');
-    if (!quiz) {
-      dispatch(
-        generateTopicQuiz({
-          lessonId: content.lessonId,
-          topicName: currentTopic.topic_name,
-          moduleIndex,
-          topicIndex,
-        })
-      );
-    }
-  }, [content, currentTopic, quiz, dispatch, moduleIndex, topicIndex]);
+    setStep('loading');
+    // Always fetch a fresh single-use QuizSession on retry.
+    dispatch(
+      generateTopicQuiz({
+        lessonId: content.lessonId,
+        topicName: currentTopic.topic_name,
+        moduleIndex,
+        topicIndex,
+      })
+    );
+  }, [content, currentTopic, dispatch, moduleIndex, topicIndex]);
 
   const handleGenerateRemediation = useCallback(() => {
     if (!content || !quizResult || !currentTopic || remediationTriggered) return;
@@ -213,6 +215,21 @@ export function TopicQuizOverlay({
             {currentTopic?.topic_name} — Let's test your understanding before moving on
           </DialogDescription>
         </DialogHeader>
+
+        {/* Quiz error state (expired/replayed session, network, etc.) */}
+        {quizError && (
+          <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 flex flex-wrap items-center justify-between gap-2">
+            <span>{quizError}</span>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={handleRetryQuiz}
+              className="border-red-300 text-red-900 hover:bg-red-100"
+            >
+              Generate Fresh Quiz
+            </Button>
+          </div>
+        )}
 
         {/* Loading state */}
         {step === 'loading' && (

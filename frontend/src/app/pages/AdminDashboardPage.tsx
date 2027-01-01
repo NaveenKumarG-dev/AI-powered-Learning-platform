@@ -91,7 +91,10 @@ const ACTIVITY_TYPES = [
   { key: 'assessment',      label: 'Assessment',       icon: Brain,         color: '#f97316' },
   { key: 'course_planning', label: 'Course Planning',  icon: BookOpen,      color: '#14b8a6' },
   { key: 'remediation',     label: 'Remediation',      icon: TrendingUp,    color: '#a855f7' },
-  { key: 'dynamic_script',  label: 'Dynamic Script',   icon: BarChart2,     color: '#64748b' },
+  { key: 'dynamic_script',  label: 'Study Guide',      icon: BarChart2,     color: '#64748b' },
+  { key: 'content_review',  label: 'Content Review',   icon: Shield,        color: '#0ea5e9' },
+  { key: 'embedding',       label: 'RAG Embeddings',   icon: Zap,           color: '#6366f1' },
+  { key: 'tts',             label: 'Speech (TTS)',     icon: Headphones,    color: '#d946ef' },
 ];
 
 const getActivityMeta = (key: string) =>

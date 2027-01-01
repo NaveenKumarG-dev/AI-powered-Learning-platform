@@ -36,8 +36,14 @@ interface EducationalVideoPlayerProps {
   storageKey?: string;
 }
 
+function makeVideoPoster(title: string): string {
+  const safe = (title || 'Educational Video').replace(/[<>&"']/g, '').slice(0, 60);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720"><rect width="1280" height="720" fill="#111827"/><rect x="64" y="64" width="1152" height="592" rx="28" fill="#1f2937" stroke="#374151" stroke-width="2"/><text x="640" y="330" text-anchor="middle" fill="#9ca3af" font-family="system-ui,sans-serif" font-size="22" letter-spacing="4">LEARNPATH VIDEO</text><text x="640" y="395" text-anchor="middle" fill="#f9fafb" font-family="system-ui,sans-serif" font-size="40" font-weight="700">${safe}</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
 function fmtTime(sec: number): string {
-  const s = Math.max(0, Math.floor(sec || 0));
+  const s = Math.max(0, Math.round(sec || 0));
   const m = Math.floor(s / 60);
   const r = s % 60;
   return `${m}:${r.toString().padStart(2, '0')}`;
@@ -69,16 +75,24 @@ export function EducationalVideoPlayer({
 
   useEffect(() => {
     const el = videoRef.current;
-    if (!el) return;
-    try {
-      const saved = Number(localStorage.getItem(resumeKey) || '0');
-      if (Number.isFinite(saved) && saved > 2) {
-        el.currentTime = saved;
+    if (!el || !videoMedia.url) return;
+    const applyResume = () => {
+      try {
+        const saved = Number(localStorage.getItem(resumeKey) || '0');
+        if (Number.isFinite(saved) && saved > 2 && (!el.duration || saved < el.duration - 1)) {
+          el.currentTime = saved;
+        }
+      } catch {
+        // Ignore storage errors
       }
-    } catch {
-      // Ignore storage errors
+    };
+    if (el.readyState >= 1) {
+      applyResume();
+    } else {
+      el.addEventListener('loadedmetadata', applyResume, { once: true });
+      return () => el.removeEventListener('loadedmetadata', applyResume);
     }
-  }, [resumeKey]);
+  }, [resumeKey, videoMedia.url]);
 
   const handleTimeUpdate = () => {
     const el = videoRef.current;
@@ -146,6 +160,7 @@ export function EducationalVideoPlayer({
             ref={videoRef}
             controls
             preload="metadata"
+            poster={makeVideoPoster(title)}
             src={videoMedia.url || undefined}
             onTimeUpdate={handleTimeUpdate}
             className="w-full max-h-[520px]"
