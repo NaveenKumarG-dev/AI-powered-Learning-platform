@@ -109,6 +109,7 @@ class MultimediaJobListCreateView(APIView):
                 'voice1': d.get('voice1', ''),
                 'voice2': d.get('voice2', ''),
                 'length_mode': d.get('length_mode', 'standard'),
+                'format_mode': d.get('format_mode', 'detailed_discussion'),
             },
         )
         if job.job_type == MultimediaJob.JobType.VIDEO:
@@ -294,6 +295,7 @@ class GeneratePodcastView(APIView):
                 difficulty=difficulty,
                 mastery_brief=mastery_brief,
                 length_mode=data.get('length_mode', 'standard'),
+                format_mode=data.get('format_mode', 'detailed_discussion'),
                 voice1=data.get('voice1') or None,
                 voice2=data.get('voice2') or None,
                 user=request.user,
@@ -408,9 +410,59 @@ class ProtectedMediaView(APIView):
         content_type, _ = mimetypes.guess_type(str(target))
         if normalized.endswith('.vtt'):
             content_type = 'text/vtt; charset=utf-8'
-        response = FileResponse(
-            open(target, 'rb'),
-            content_type=content_type or 'application/octet-stream',
-        )
+        content_type = content_type or 'application/octet-stream'
+        file_size = target.stat().st_size
+
+        # Support single-range HTTP 206 Partial Content for large MP4/MP3 streaming & seeking.
+        range_header = (request.headers.get('Range') or '').strip()
+        if range_header.startswith('bytes='):
+            spec = range_header[6:].split(',', 1)[0].strip()
+            try:
+                if spec.startswith('-'):
+                    suffix = int(spec[1:])
+                    if suffix <= 0:
+                        raise ValueError('Invalid suffix length')
+                    start = max(0, file_size - suffix)
+                    end = file_size - 1
+                else:
+                    parts = spec.split('-', 1)
+                    start = int(parts[0])
+                    end = int(parts[1]) if len(parts) > 1 and parts[1] else file_size - 1
+                if start < 0 or end >= file_size or start > end:
+                    raise ValueError('Range out of bounds')
+            except ValueError:
+                resp_416 = Response({'detail': 'Requested range not satisfiable.'}, status=status.HTTP_416_REQUESTED_RANGE_NOT_SATISFIABLE)
+                resp_416['Content-Range'] = f'bytes */{file_size}'
+                return resp_416
+
+            length = end - start + 1
+
+            def _stream_slice(path: Path, offset: int, count: int, chunk_size: int = 65536):
+                remaining = count
+                with open(path, 'rb') as fh:
+                    fh.seek(offset)
+                    while remaining > 0:
+                        chunk = fh.read(min(chunk_size, remaining))
+                        if not chunk:
+                            break
+                        remaining -= len(chunk)
+                        yield chunk
+
+            from django.http import StreamingHttpResponse
+
+            response = StreamingHttpResponse(
+                _stream_slice(target, start, length),
+                status=status.HTTP_206_PARTIAL_CONTENT,
+                content_type=content_type,
+            )
+            response['Content-Range'] = f'bytes {start}-{end}/{file_size}'
+            response['Content-Length'] = str(length)
+            response['Accept-Ranges'] = 'bytes'
+            response['X-Content-Type-Options'] = 'nosniff'
+            return response
+
+        response = FileResponse(open(target, 'rb'), content_type=content_type)
+        response['Content-Length'] = str(file_size)
+        response['Accept-Ranges'] = 'bytes'
         response['X-Content-Type-Options'] = 'nosniff'
         return response

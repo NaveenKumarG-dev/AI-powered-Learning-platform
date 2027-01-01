@@ -54,6 +54,11 @@ class MultimediaJobCreateSerializer(serializers.Serializer):
     voice1 = serializers.CharField(required=False, allow_blank=True, default='', max_length=40)
     voice2 = serializers.CharField(required=False, allow_blank=True, default='', max_length=40)
     length_mode = serializers.ChoiceField(choices=('concise', 'standard'), required=False, default='standard')
+    format_mode = serializers.ChoiceField(
+        choices=('quick_concept', 'detailed_discussion', 'guided_revision', 'misconception_focus'),
+        required=False,
+        default='detailed_discussion',
+    )
 
 
 class MultimediaJobSerializer(serializers.ModelSerializer):
@@ -108,5 +113,10 @@ class GeneratePodcastRequestSerializer(serializers.Serializer):
     voice1 = serializers.CharField(required=False, allow_blank=True, default='', max_length=40)
     voice2 = serializers.CharField(required=False, allow_blank=True, default='', max_length=40)
     length_mode = serializers.ChoiceField(choices=('concise', 'standard'), required=False, default='standard')
+    format_mode = serializers.ChoiceField(
+        choices=('quick_concept', 'detailed_discussion', 'guided_revision', 'misconception_focus'),
+        required=False,
+        default='detailed_discussion',
+    )
     topic_name = serializers.CharField(required=False, allow_blank=True, default='', max_length=255)
     index_transcript = serializers.BooleanField(required=False, default=False)

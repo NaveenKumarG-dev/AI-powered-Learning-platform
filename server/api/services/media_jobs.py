@@ -116,10 +116,11 @@ def dispatch_multimedia_job(job, task_fn, local_runner_fn) -> str:
         job.save(update_fields=['execution_backend', 'celery_task_id'])
         return 'celery'
 
-    # In local development without Redis, run in a background daemon thread and label honestly.
-    if mode in ('thread', 'local_thread') or getattr(settings, 'DEBUG', False):
+    # Local thread fallback is strictly opt-in for local dev without Redis (never silent in prod).
+    allow_local = getattr(settings, 'MEDIA_ALLOW_LOCAL_THREAD', False) or getattr(settings, 'DEBUG', False)
+    if (mode in ('thread', 'local_thread') and allow_local) or (mode == 'celery' and getattr(settings, 'DEBUG', False)):
         job.execution_backend = 'local_thread'
-        job.progress_message = 'Queued on local background thread (Redis broker offline).'
+        job.progress_message = 'Queued on local background thread (Redis broker offline — dev only).'
         job.save(update_fields=['execution_backend', 'progress_message'])
         t = threading.Thread(target=local_runner_fn, args=(str(job.id),), daemon=True, name=f'media-{str(job.id)[:8]}')
         t.start()
@@ -131,3 +132,31 @@ def dispatch_multimedia_job(job, task_fn, local_runner_fn) -> str:
     job.completed_at = timezone.now()
     job.save(update_fields=['status', 'execution_backend', 'error_message', 'completed_at'])
     return 'unavailable'
+
+
+def reap_stale_multimedia_jobs(*, max_age_minutes: int = 30, dry_run: bool = False) -> dict[str, int]:
+    """Fail expired/orphaned in-flight MultimediaJobs (e.g., after worker or dev-server restart)."""
+    from datetime import timedelta
+
+    from api.models import MultimediaJob
+
+    cutoff = timezone.now() - timedelta(minutes=max(1, int(max_age_minutes)))
+    active_statuses = (
+        MultimediaJob.Status.QUEUED,
+        MultimediaJob.Status.PLANNING,
+        MultimediaJob.Status.VALIDATING,
+        MultimediaJob.Status.SYNTHESIZING_AUDIO,
+        MultimediaJob.Status.RENDERING,
+        MultimediaJob.Status.FINAL_VALIDATION,
+    )
+    qs = MultimediaJob.objects.filter(status__in=active_statuses, updated_at__lt=cutoff)
+    count = qs.count()
+    if count and not dry_run:
+        qs.update(
+            status=MultimediaJob.Status.FAILED,
+            error_message=f'Job expired after {max_age_minutes}m without worker heartbeat (possible restart).',
+            progress_message='Expired — retry generation.',
+            current_stage='failed',
+            completed_at=timezone.now(),
+        )
+    return {'matched': count, 'reaped': 0 if dry_run else count}

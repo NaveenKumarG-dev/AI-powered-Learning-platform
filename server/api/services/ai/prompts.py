@@ -232,8 +232,9 @@ CODING_PROBLEM_PROMPT = ChatPromptTemplate.from_messages([
         '- At least 3 visible_tests and 3 hidden_tests covering normal cases, edge cases (zero/empty/boundary), and numerical accuracy.\n'
         '- Double-check EVERY expected_output by tracing reference_solution mentally step-by-step.\n'
         '- If the task matches one of these canonical deterministic oracles, set `oracle_key` to it EXACTLY (otherwise leave empty string): '
-        'fibonacci, factorial, is_prime, gcd, mean, median, variance, l2_norm, dot_product, cosine_similarity, sigmoid, bayes_posterior, ols_slope, '
-        'palindrome, word_count, anagram, balanced_brackets, fizzbuzz, celsius_to_fahrenheit, reverse_words.\n'
+        'fibonacci, factorial, is_prime, gcd, mean, median, variance, std_dev, l2_norm, dot_product, cosine_similarity, '
+        'sigmoid, sigmoid_derivative, bayes_posterior, ols_slope, matrix_trace, binary_search, levenshtein_distance, '
+        'run_length_encode, palindrome, word_count, anagram, balanced_brackets, fizzbuzz, celsius_to_fahrenheit, reverse_words.\n'
         '- Set `concept_tag` to the core programming/domain concept tested.\n'
         + ANTI_INJECTION_CLAUSE,
     ),
@@ -289,7 +290,8 @@ PODCAST_SCRIPT_PROMPT = ChatPromptTemplate.from_messages([
         '4. Common misconception (have the curious host raise a realistic mistake and resolve it!)\n'
         '5. Key takeaway & reflection question.\n'
         'QUALITY RULES:\n'
-        '- Target 10-16 rich conversational turns ({length_guidance}).\n'
+        '- Format mode: {format_guidance}\n'
+        '- Target conversational depth: {length_guidance}.\n'
         '- BAN empty filler ("Great point!", "Absolutely!", "That is so cool!") and repetitive paraphrasing.\n'
         '- Adapt depth to learner level and address weak concepts from <learner_mastery>.\n'
         '- Write equations and symbols in natural speakable English where possible (avoid raw LaTeX delimiters).\n'

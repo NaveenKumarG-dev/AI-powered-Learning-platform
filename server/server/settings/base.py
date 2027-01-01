@@ -48,6 +48,7 @@ INSTALLED_APPS = [
     'rest_framework_simplejwt.token_blacklist',
     'corsheaders',
     'django_filters',
+    'drf_spectacular',
     # Local
     'api',
 ]
@@ -139,6 +140,7 @@ FRONTEND_URL = os.environ.get('FRONTEND_URL', 'http://localhost:5173')
 # Django REST Framework — secure defaults
 # ---------------------------------------------------------------------------
 REST_FRAMEWORK = {
+    'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
     'DEFAULT_AUTHENTICATION_CLASSES': [
         'rest_framework_simplejwt.authentication.JWTAuthentication',
     ],
@@ -223,7 +225,16 @@ AI_CONTENT_REVIEW_MAX_RETRIES = int(os.environ.get('AI_CONTENT_REVIEW_MAX_RETRIE
 AI_SYLLABUS_MAX_OUTPUT_TOKENS = int(os.environ.get('AI_SYLLABUS_MAX_OUTPUT_TOKENS', '8192'))
 AI_REVIEW_CHUNK_CHARS = int(os.environ.get('AI_REVIEW_CHUNK_CHARS', '4500'))
 AI_DAILY_TOKEN_QUOTA_PER_USER = int(os.environ.get('AI_DAILY_TOKEN_QUOTA_PER_USER', '250000'))
-AI_PROMPT_VERSION = os.environ.get('AI_PROMPT_VERSION', '3.0.0')
+SPECTACULAR_SETTINGS = {
+    'TITLE': 'LearnPath AI-Powered Learning Platform API',
+    'DESCRIPTION': 'Adaptive mastery-driven learning platform (MySQL 8.x + LangChain + Google Gemini).',
+    'VERSION': '3.0.0',
+    'SERVE_INCLUDE_SCHEMA': False,
+    'COMPONENT_SPLIT_REQUEST': True,
+}
+
+AI_EXPECTED_PROMPT_VERSION = '3.0.0'
+AI_PROMPT_VERSION = os.environ.get('AI_PROMPT_VERSION', AI_EXPECTED_PROMPT_VERSION)
 RAG_CURRENT_LESSON_BOOST = float(os.environ.get('RAG_CURRENT_LESSON_BOOST', '0.05'))
 
 # Centralized Speech Synthesis (Phase C: Gemini TTS — replaces broken Edge-TTS)
@@ -234,6 +245,7 @@ GEMINI_TTS_HOST1_VOICE = os.environ.get('GEMINI_TTS_HOST1_VOICE', 'Kore')
 GEMINI_TTS_HOST2_VOICE = os.environ.get('GEMINI_TTS_HOST2_VOICE', 'Puck')
 GEMINI_TTS_TIMEOUT_SECONDS = int(os.environ.get('GEMINI_TTS_TIMEOUT_SECONDS', '90'))
 MEDIA_DISPATCH_MODE = os.environ.get('MEDIA_DISPATCH_MODE', 'celery').strip().lower()
+MEDIA_ALLOW_LOCAL_THREAD = env_bool('MEDIA_ALLOW_LOCAL_THREAD', False)
 
 # Progression & mastery threshold (Phase A: PQA-01)
 MASTERY_PASS_THRESHOLD = int(os.environ.get('MASTERY_PASS_THRESHOLD', '80'))

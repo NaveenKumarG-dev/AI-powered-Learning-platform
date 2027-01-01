@@ -35,6 +35,27 @@ from api.services.tts_service import get_tts_service
 logger = logging.getLogger(__name__)
 
 
+FORMAT_GUIDANCE_MAP: dict[str, str] = {
+    'quick_concept': (
+        'Quick concept briefing: crisp mental model, one memorable analogy, one concrete numeric/real example, '
+        'and one fast check-yourself takeaway (6-8 focused turns).'
+    ),
+    'detailed_discussion': (
+        'Deep educational seminar: build from motivation and intuition through a full worked example with explicit '
+        'numbers or mechanism steps, debate edge cases and trade-offs, bust a common misconception, and close with '
+        'a challenging reflection question (12-16 rich turns).'
+    ),
+    'guided_revision': (
+        'Guided active-recall revision: host asks structured recall questions before explaining, pauses for '
+        'the learner to reason mentally, contrasts easily confused concepts, and summarizes high-yield exam pitfalls (10-14 turns).'
+    ),
+    'misconception_focus': (
+        'Misconception clinic: open with the most tempting wrong intuition, dissect step-by-step why it fails using '
+        'a counterexample, reconstruct the correct mental model, and verify with a follow-up scenario (10-14 turns).'
+    ),
+}
+
+
 class PodcastService:
     def __init__(self, *, tts_service=None):
         self.tts = tts_service or get_tts_service()
@@ -88,13 +109,15 @@ class PodcastService:
         difficulty: str = 'intermediate',
         mastery_brief: str = '',
         length_mode: str = 'standard',
+        format_mode: str = 'detailed_discussion',
         user=None,
     ) -> ValidatedWorkflowResult[PodcastEpisodeOutput]:
-        length_guidance = (
-            '~300-450 words total, crisp 2-minute briefing'
-            if length_mode == 'concise'
-            else '~550-900 words total, rich 4-6 minute deep dive'
-        )
+        fmt = format_mode if format_mode in FORMAT_GUIDANCE_MAP else 'detailed_discussion'
+        format_guidance = FORMAT_GUIDANCE_MAP[fmt]
+        if length_mode == 'concise' or fmt == 'quick_concept':
+            length_guidance = '~280-420 words total, tight 2-minute briefing'
+        else:
+            length_guidance = '~600-950 words total, substantive 4-6 minute deep dive'
 
         def _generate(retry_feedback: str) -> PodcastEpisodeOutput:
             ep, _ = invoke_structured(
@@ -104,6 +127,7 @@ class PodcastService:
                     'person2': host2,
                     'instruction': instruction,
                     'style_guidance': style_guidance,
+                    'format_guidance': format_guidance,
                     'length_guidance': length_guidance,
                     'retry_feedback': retry_feedback,
                     'topic_name': topic_name[:160],
@@ -141,6 +165,7 @@ class PodcastService:
         difficulty: str = 'intermediate',
         mastery_brief: str = '',
         length_mode: str = 'standard',
+        format_mode: str = 'detailed_discussion',
         voice1: str | None = None,
         voice2: str | None = None,
         episode_override: dict[str, Any] | None = None,
@@ -180,6 +205,7 @@ class PodcastService:
                 difficulty=difficulty,
                 mastery_brief=mastery_brief,
                 length_mode=length_mode,
+                format_mode=format_mode,
                 user=user,
             )
             ep = wf.value
@@ -258,6 +284,7 @@ class PodcastService:
             'voice1': voice1 or self.default_voice_1,
             'voice2': voice2 or self.default_voice_2,
             'tts_model': tts_model,
+            'format_mode': format_mode if format_mode in FORMAT_GUIDANCE_MAP else 'detailed_discussion',
             'cache_hits': sum(1 for s in segments if s.cache_hit),
         }
 

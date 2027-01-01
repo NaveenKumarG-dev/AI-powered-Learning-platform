@@ -193,6 +193,75 @@ def _oracle_reverse_words(raw: str) -> str:
     return ' '.join(reversed((raw or '').split()))
 
 
+def _oracle_binary_search(raw: str) -> str:
+    # Line 1: sorted integers; Line 2: target integer. Returns 0-based index or -1.
+    lines = [ln.strip() for ln in (raw or '').strip().splitlines() if ln.strip()]
+    arr = [int(x) for x in _extract_nums(lines[0])]
+    target = int(_extract_nums(lines[1])[0])
+    lo, hi = 0, len(arr) - 1
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        if arr[mid] == target:
+            return str(mid)
+        if arr[mid] < target:
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    return '-1'
+
+
+def _oracle_matrix_trace(raw: str) -> str:
+    # Rows separated by newlines or semicolons; sums main diagonal.
+    rows_raw = [r.strip() for r in re.split(r'[\n;]+', (raw or '').strip()) if r.strip()]
+    rows = [_extract_nums(r) for r in rows_raw]
+    n = min(len(rows), min((len(r) for r in rows), default=0))
+    return _fmt_num(sum(rows[i][i] for i in range(n)))
+
+
+def _oracle_std_dev(raw: str) -> str:
+    nums = _extract_nums(raw)
+    if not nums:
+        return '0'
+    mu = sum(nums) / len(nums)
+    return _fmt_num(math.sqrt(sum((x - mu) ** 2 for x in nums) / len(nums)))
+
+
+def _oracle_levenshtein_distance(raw: str) -> str:
+    lines = (raw or '').strip().splitlines()
+    a = lines[0].strip() if len(lines) > 0 else ''
+    b = lines[1].strip() if len(lines) > 1 else ''
+    dp = list(range(len(b) + 1))
+    for i, ca in enumerate(a, start=1):
+        prev, dp[0] = dp[0], i
+        for j, cb in enumerate(b, start=1):
+            cost = 0 if ca == cb else 1
+            cur = min(dp[j] + 1, dp[j - 1] + 1, prev + cost)
+            prev, dp[j] = dp[j], cur
+    return str(dp[-1])
+
+
+def _oracle_run_length_encode(raw: str) -> str:
+    s = (raw or '').strip()
+    if not s:
+        return ''
+    out = []
+    cur, count = s[0], 1
+    for ch in s[1:]:
+        if ch == cur:
+            count += 1
+        else:
+            out.append(f'{cur}{count}')
+            cur, count = ch, 1
+    out.append(f'{cur}{count}')
+    return ''.join(out)
+
+
+def _oracle_sigmoid_derivative(raw: str) -> str:
+    x = _extract_nums(raw)[0]
+    s = 1.0 / (1.0 + math.exp(-max(-50.0, min(50.0, x))))
+    return _fmt_num(s * (1.0 - s))
+
+
 ORACLES: dict[str, Callable[[str], str]] = {
     'fibonacci': _oracle_fibonacci,
     'factorial': _oracle_factorial,
@@ -201,12 +270,18 @@ ORACLES: dict[str, Callable[[str], str]] = {
     'mean': _oracle_mean,
     'median': _oracle_median,
     'variance': _oracle_variance,
+    'std_dev': _oracle_std_dev,
     'l2_norm': _oracle_l2_norm,
     'dot_product': _oracle_dot_product,
     'cosine_similarity': _oracle_cosine_similarity,
     'sigmoid': _oracle_sigmoid,
+    'sigmoid_derivative': _oracle_sigmoid_derivative,
     'bayes_posterior': _oracle_bayes_posterior,
     'ols_slope': _oracle_ols_slope,
+    'matrix_trace': _oracle_matrix_trace,
+    'binary_search': _oracle_binary_search,
+    'levenshtein_distance': _oracle_levenshtein_distance,
+    'run_length_encode': _oracle_run_length_encode,
     'palindrome': _oracle_palindrome,
     'word_count': _oracle_word_count,
     'anagram': _oracle_anagram,

@@ -12,6 +12,7 @@ from __future__ import annotations
 import html
 import logging
 import os
+import re
 import uuid
 from pathlib import Path
 from typing import Any
@@ -84,8 +85,37 @@ def _find_katex_dist() -> Path | None:
     return None
 
 
+_REDUNDANT_STEP_RE = re.compile(r'^\s*step\s+\d+\s*[:.\-–—]\s*', re.IGNORECASE)
+_INLINE_MATH_RE = re.compile(
+    r'\$([^$\n]{1,220})\$|'
+    r'((?:[A-Za-z_][A-Za-z0-9_()|\s]*=\s*)?\\(?:frac|sqrt|sum|int|prod|lim|partial|nabla|alpha|beta|gamma|theta|sigma|mu|lambda|pi|mid|cdot|times|approx|leq|geq|neq)[^{}\n$]*(?:\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}[^{}\n$]*)*)'
+)
+
+
+def _clean_step_label(val: Any) -> str:
+    """Strip redundant 'Step 1:' prefixes since cards already display STEP N."""
+    return _REDUNDANT_STEP_RE.sub('', str(val or '')).strip() or str(val or '').strip()
+
+
 def _esc(val: Any) -> str:
     return html.escape(str(val or ''))
+
+
+def _esc_with_inline_math(val: Any) -> str:
+    """Escape text safely while marking inline `$...$` or bare LaTeX equations for local KaTeX."""
+    text = str(val or '')
+    if '$' not in text and '\\' not in text:
+        return html.escape(text)
+    out: list[str] = []
+    pos = 0
+    for m in _INLINE_MATH_RE.finditer(text):
+        out.append(html.escape(text[pos:m.start()]))
+        tex = (m.group(1) or m.group(2) or '').strip()
+        if tex:
+            out.append(f'<span class="lp-inline-math" data-inline-latex="{html.escape(tex)}"></span>')
+        pos = m.end()
+    out.append(html.escape(text[pos:]))
+    return ''.join(out)
 
 
 def _highlight_code_with_lines(code: str, language: str, active_lines: set[int]) -> str:
@@ -150,9 +180,9 @@ def _render_scene_body(scene: dict[str, Any], p: dict[str, str], reveal_step: in
           <div style="font-size:50px;font-weight:800;color:{p['text']};letter-spacing:-0.015em;">{title}</div>
           <div style="background:{p['card_bg']};border:1.5px solid {p['card_border']};border-top:6px solid {p['accent']};border-radius:24px;padding:42px 48px;box-shadow:0 12px 30px rgba(0,0,0,0.04);">
             <div style="font-size:21px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:{p['accent']};margin-bottom:14px;">{_esc(scene.get('term', ''))}</div>
-            <div style="font-size:36px;color:{p['text']};line-height:1.45;font-weight:500;">{_esc(scene.get('formal_statement', ''))}</div>
+            <div style="font-size:36px;color:{p['text']};line-height:1.45;font-weight:500;">{_esc_with_inline_math(scene.get('formal_statement', ''))}</div>
           </div>
-          {f'<div style="opacity:{"1" if analogy_show else "0.18"};background:{p["accent2_soft"]};border:1.5px solid {p["accent2"]};border-radius:20px;padding:28px 36px;"><div style="font-size:19px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:{p["accent2"]};margin-bottom:8px;">Intuition / Analogy</div><div style="font-size:28px;color:{p["text"]};line-height:1.4;">{_esc(scene.get("analogy", ""))}</div></div>' if scene.get('analogy') else ''}
+          {f'<div style="opacity:{"1" if analogy_show else "0.18"};background:{p["accent2_soft"]};border:1.5px solid {p["accent2"]};border-radius:20px;padding:28px 36px;"><div style="font-size:19px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:{p["accent2"]};margin-bottom:8px;">Intuition / Analogy</div><div style="font-size:28px;color:{p["text"]};line-height:1.4;">{_esc_with_inline_math(scene.get("analogy", ""))}</div></div>' if scene.get('analogy') else ''}
           {f'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px;opacity:{"1" if reveal_step >= 1 else "0.28"};">{terms}</div>' if terms else ''}
         </div>"""
 
@@ -170,10 +200,10 @@ def _render_scene_body(scene: dict[str, Any], p: dict[str, str], reveal_step: in
                 f'border-radius:20px;padding:24px 34px;display:flex;align-items:center;gap:30px;">'
                 f'<div style="flex:0 0 250px;">'
                 f'<div style="font-size:19px;font-weight:800;color:{p["accent"]};text-transform:uppercase;letter-spacing:0.06em;">Step {idx + 1}</div>'
-                f'<div style="font-size:26px;font-weight:700;color:{p["text"]};margin-top:4px;">{_esc(step.get("label", ""))}</div>'
+                f'<div style="font-size:26px;font-weight:700;color:{p["text"]};margin-top:4px;">{_esc(_clean_step_label(step.get("label", "")))}</div>'
                 f'</div>'
                 f'<div style="flex:1;font-size:38px;color:{p["text"]};text-align:center;" data-latex="{_esc(step.get("latex", ""))}"></div>'
-                f'<div style="flex:0 0 340px;font-size:22px;color:{p["muted"]};line-height:1.35;">{_esc(step.get("note", ""))}</div>'
+                f'<div style="flex:0 0 340px;font-size:22px;color:{p["muted"]};line-height:1.35;">{_esc_with_inline_math(step.get("note", ""))}</div>'
                 f'</div>'
             )
         return f"""
@@ -376,6 +406,13 @@ document.querySelectorAll('[data-latex]').forEach(el => {
   const tex = el.getAttribute('data-latex') || '';
   if (window.katex && tex) {
     try { window.katex.render(tex, el, { displayMode: true, throwOnError: false }); }
+    catch (e) { el.textContent = tex; }
+  } else { el.textContent = tex; }
+});
+document.querySelectorAll('[data-inline-latex]').forEach(el => {
+  const tex = el.getAttribute('data-inline-latex') || '';
+  if (window.katex && tex) {
+    try { window.katex.render(tex, el, { displayMode: false, throwOnError: false }); }
     catch (e) { el.textContent = tex; }
   } else { el.textContent = tex; }
 });

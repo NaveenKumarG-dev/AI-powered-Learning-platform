@@ -1,5 +1,8 @@
 from django.urls import include, path
+from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 from rest_framework.routers import DefaultRouter
+
+from .permissions import IsStaffOnly
 
 from .views import (
     AchievementViewSet,
@@ -88,9 +91,15 @@ router.register(r'user-achievements', UserAchievementViewSet, basename='user-ach
 router.register(r'activity-logs', ActivityLogViewSet, basename='activity-log')
 
 urlpatterns = [
-    # Health / Readiness
+    # Health / Readiness & OpenAPI 3.0 Schema (staff-only API docs)
     path('health/', HealthLiveView.as_view(), name='health-live'),
     path('health/ready/', HealthReadyView.as_view(), name='health-ready'),
+    path('schema/', SpectacularAPIView.as_view(permission_classes=[IsStaffOnly]), name='openapi-schema'),
+    path(
+        'schema/swagger-ui/',
+        SpectacularSwaggerView.as_view(url_name='openapi-schema', permission_classes=[IsStaffOnly]),
+        name='swagger-ui',
+    ),
 
     # Authentication
     path('auth/register/', RegisterView.as_view(), name='auth-register'),

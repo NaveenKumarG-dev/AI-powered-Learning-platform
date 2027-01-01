@@ -1,6 +1,7 @@
 # Pinned runtime dependencies for AI-Powered Learning Platform (MySQL 8.x + LangChain + Google Gemini)
 Django==5.2.20
 djangorestframework==3.18.3
+drf-spectacular==0.29.0
 django-cors-headers==4.9.0
 djangorestframework-simplejwt==5.5.1
 django-filter==25.2
@@ -21,7 +22,8 @@ google-genai==1.66.0
 pydantic==2.12.5
 numpy==2.4.4
 
-# Media generation & safe HTTP utilities
+# Media generation & safe HTTP utilities (edge-tts kept strictly for legacy test import compatibility;
+# runtime TTS uses centralized GeminiTTSService)
 edge-tts==7.2.8
 pillow==13.0.0
 requests==2.33.1
