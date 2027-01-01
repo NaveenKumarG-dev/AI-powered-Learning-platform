@@ -15,3 +15,4 @@ class ChatRequestSerializer(serializers.Serializer):
     enrollment_id = serializers.IntegerField(min_value=1)
     lesson_id = serializers.IntegerField(min_value=1, required=False, allow_null=True)
     topic_name = serializers.CharField(required=False, allow_blank=True, default='', max_length=255)
+    scope = serializers.ChoiceField(choices=['course', 'lesson'], required=False, default='course')

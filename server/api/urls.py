@@ -54,8 +54,10 @@ from .views import (
     ResourceViewSet,
     RunSampleCodeView,
     SendInteractiveSampleInputView,
+    SkipTopicView,
     StartInteractiveSampleCodeView,
     StopInteractiveSampleCodeView,
+    StudyHeartbeatView,
     UserAchievementViewSet,
     UserProfileView,
     VideoTaskStatusView,
@@ -97,6 +99,7 @@ urlpatterns = [
 
     # Dashboard & Admin
     path('dashboard/', DashboardView.as_view(), name='dashboard'),
+    path('progress/study-heartbeat/', StudyHeartbeatView.as_view(), name='study-heartbeat'),
     path('admin/stats/', AdminStatsView.as_view(), name='admin-stats'),
 
     # Authenticated Media Serving (works when DEBUG=False)
@@ -118,6 +121,7 @@ urlpatterns = [
     path('assessment/topic/dynamic-script/', GenerateDynamicScriptView.as_view(), name='topic-dynamic-script'),
     path('assessment/topic/quiz/', GenerateTopicQuizView.as_view(), name='topic-quiz'),
     path('assessment/topic/evaluate/', EvaluateTopicQuizView.as_view(), name='topic-evaluate'),
+    path('assessment/topic/skip/', SkipTopicView.as_view(), name='topic-skip'),
     path('assessment/topic/remediation/', GenerateRemediationContentView.as_view(), name='topic-remediation'),
     path('assessment/topic/mindmap/', GenerateTopicMindMapView.as_view(), name='topic-mindmap'),
 

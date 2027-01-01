@@ -93,12 +93,7 @@ def user_has_lesson_access(user, lesson: Lesson) -> bool:
     return Enrollment.objects.filter(user=user, course_id=course.id).exists()
 
 
-def recalculate_enrollment_progress(enrollment: Enrollment) -> None:
-    syllabus = PersonalizedSyllabus.objects.filter(enrollment=enrollment).first()
-    total_topics = syllabus.total_topics if syllabus else 0
-    if total_topics <= 0:
-        total_topics = Lesson.objects.filter(module__course=enrollment.course).count()
-    completed = enrollment.lesson_progresses.filter(is_completed=True).count()
-    pct = min(100.0, round((completed / total_topics) * 100.0, 2)) if total_topics > 0 else 0.0
-    enrollment.overall_progress = pct
-    enrollment.save(update_fields=['overall_progress'])
+def recalculate_enrollment_progress(enrollment: Enrollment) -> float:
+    from api.services.progression_service import recalculate_enrollment_progress as _recalc
+
+    return _recalc(enrollment)

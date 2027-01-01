@@ -220,8 +220,14 @@ GEMINI_EMBEDDING_MODEL = os.environ.get('GEMINI_EMBEDDING_MODEL', 'gemini-embedd
 GEMINI_REQUEST_TIMEOUT = int(os.environ.get('GEMINI_REQUEST_TIMEOUT', '60'))
 GEMINI_MAX_RETRIES = int(os.environ.get('GEMINI_MAX_RETRIES', '2'))
 AI_CONTENT_REVIEW_MAX_RETRIES = int(os.environ.get('AI_CONTENT_REVIEW_MAX_RETRIES', '2'))
+AI_SYLLABUS_MAX_OUTPUT_TOKENS = int(os.environ.get('AI_SYLLABUS_MAX_OUTPUT_TOKENS', '8192'))
+AI_REVIEW_CHUNK_CHARS = int(os.environ.get('AI_REVIEW_CHUNK_CHARS', '4500'))
 AI_DAILY_TOKEN_QUOTA_PER_USER = int(os.environ.get('AI_DAILY_TOKEN_QUOTA_PER_USER', '250000'))
-AI_PROMPT_VERSION = os.environ.get('AI_PROMPT_VERSION', '2.0.0')
+AI_PROMPT_VERSION = os.environ.get('AI_PROMPT_VERSION', '2.1.0')
+RAG_CURRENT_LESSON_BOOST = float(os.environ.get('RAG_CURRENT_LESSON_BOOST', '0.05'))
+
+# Progression & mastery threshold (Phase A: PQA-01)
+MASTERY_PASS_THRESHOLD = int(os.environ.get('MASTERY_PASS_THRESHOLD', '80'))
 
 # Optional external image lookup for video slides (disabled by default)
 ENABLE_DDGS_IMAGE_SEARCH = env_bool('ENABLE_DDGS_IMAGE_SEARCH', False)

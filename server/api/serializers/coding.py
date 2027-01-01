@@ -17,7 +17,8 @@ class CodingProblemSerializer(serializers.ModelSerializer):
         fields = (
             'id', 'course', 'module', 'lesson', 'title', 'problem_statement',
             'starter_code', 'language', 'difficulty', 'constraints', 'hints',
-            'is_generated', 'is_verified', 'generation_provider', 'generation_model',
+            'is_generated', 'is_verified', 'verification_status', 'verification_notes',
+            'generation_provider', 'generation_model',
             'created_at', 'updated_at', 'test_cases',
         )
 

@@ -9,6 +9,7 @@ from .assessments import (
     GenerateTopicQuizView,
     GetSyllabusView,
     InitialAssessmentView,
+    SkipTopicView,
 )
 from .auth import (
     ChangePasswordView,
@@ -62,6 +63,7 @@ from .progress import (
     QuestionViewSet,
     QuizAnswerViewSet,
     QuizAttemptViewSet,
+    StudyHeartbeatView,
     UserAchievementViewSet,
 )
 
@@ -81,7 +83,7 @@ __all__ = [
     'ModuleProgressViewSet', 'ModuleViewSet', 'PasswordResetConfirmView',
     'PasswordResetRequestView', 'ProtectedMediaView', 'QuestionViewSet', 'QuizAnswerViewSet',
     'QuizAttemptViewSet', 'RegisterView', 'ResourceViewSet', 'RunSampleCodeView',
-    'SendInteractiveSampleInputView', 'StartInteractiveSampleCodeView',
-    'StopInteractiveSampleCodeView', 'UserAchievementViewSet', 'UserProfileView',
+    'SendInteractiveSampleInputView', 'SkipTopicView', 'StartInteractiveSampleCodeView',
+    'StopInteractiveSampleCodeView', 'StudyHeartbeatView', 'UserAchievementViewSet', 'UserProfileView',
     'VideoTaskStatusView',
 ]

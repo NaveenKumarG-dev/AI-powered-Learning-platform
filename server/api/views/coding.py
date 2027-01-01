@@ -92,6 +92,8 @@ class GenerateCodingProblemView(APIView):
             hints=gen.hints,
             is_generated=True,
             is_verified=gen.is_verified,
+            verification_status=gen.verification_status,
+            verification_notes=gen.verification_notes,
             generation_provider=gen.generation_provider,
             generation_model=gen.generation_model,
         )
@@ -166,6 +168,29 @@ class CreateCodeSubmissionView(APIView):
 
         try:
             executor = get_code_execution_service()
+            if executor.is_available() and problem.verification_status != CodingProblem.VerificationStatus.VERIFIED:
+                # PQA-03: Never use unverified AI-generated test cases for authoritative grading.
+                submission.status = CodeSubmission.Status.DISABLED
+                submission.error_message = (
+                    'This coding problem is unverified practice material and cannot be authoritatively graded '
+                    'until its reference solution and test cases pass sandbox verification.'
+                )
+                submission.completed_at = timezone.now()
+                submission.save(update_fields=['status', 'error_message', 'completed_at'])
+                task.status = CodeExecutionTask.Status.DISABLED
+                task.error_message = submission.error_message
+                task.progress_message = 'Unverified problem blocked from authoritative grading.'
+                task.completed_at = timezone.now()
+                task.save(update_fields=['status', 'error_message', 'progress_message', 'completed_at'])
+                return Response(
+                    {
+                        'error': submission.error_message,
+                        'verification_status': problem.verification_status,
+                        'submission': CodeSubmissionSerializer(submission).data,
+                        'task': CodeExecutionTaskSerializer(task).data,
+                    },
+                    status=status.HTTP_409_CONFLICT,
+                )
             tests = list(problem.test_cases.all().order_by('order', 'id'))
             result = executor.run_python_tests(source_code=submission.source_code, test_cases=tests)
         except CodeRunnerDisabledError as exc:

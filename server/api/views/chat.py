@@ -57,6 +57,7 @@ class ChatWithContextView(APIView):
                 topic_name=topic_name,
                 chat_history=chat_history,
                 user=request.user,
+                scope=payload.get('scope', 'course'),
             )
         except Exception as exc:
             return ai_error_response(exc)

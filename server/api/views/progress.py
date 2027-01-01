@@ -40,6 +40,12 @@ from api.services.mindmap_service import MindMapService
 from api.throttles import AIGenerationRateThrottle
 
 from .helpers import ai_error_response, recalculate_enrollment_progress
+from api.services.progression_service import (
+    compute_user_streak_days,
+    evaluate_and_award_achievements,
+    record_skip_ahead,
+    record_study_heartbeat,
+)
 
 
 class EnrollmentViewSet(viewsets.ModelViewSet):
@@ -218,10 +224,40 @@ class LessonProgressViewSet(viewsets.ReadOnlyModelViewSet):
         if not lesson or lesson.module.course_id != enrollment.course_id:
             return Response({'detail': 'Lesson not found for this enrollment.'}, status=status.HTTP_404_NOT_FOUND)
 
-        progress, _ = LessonProgress.objects.get_or_create(enrollment=enrollment, lesson=lesson)
-        progress.is_completed = is_completed
-        progress.completed_at = timezone.now() if is_completed else None
-        progress.save(update_fields=['is_completed', 'completed_at', 'updated_at'])
+        if is_completed:
+            # PQA-01: Clients cannot self-declare mastery completion without a passing quiz attempt.
+            passed_attempt = QuizAttempt.objects.filter(
+                enrollment=enrollment,
+                lesson=lesson,
+                attempt_type=QuizAttempt.AttemptType.TOPIC_QUIZ,
+                passed=True,
+            ).exists()
+            if not passed_attempt:
+                return Response(
+                    {
+                        'detail': (
+                            'Cannot mark lesson mastered without passing the topic quiz at or above '
+                            'the mastery threshold. Use the skip-ahead endpoint if you want to jump forward.'
+                        )
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            progress, _ = LessonProgress.objects.get_or_create(enrollment=enrollment, lesson=lesson)
+            progress.is_completed = True
+            progress.status = LessonProgress.Status.COMPLETED
+            progress.mastery_state = LessonProgress.MasteryState.MASTERED
+            progress.completed_at = progress.completed_at or timezone.now()
+            progress.save(update_fields=['is_completed', 'status', 'mastery_state', 'completed_at', 'updated_at'])
+        else:
+            progress = record_skip_ahead(enrollment, lesson) if request.data.get('skipped') else LessonProgress.objects.get_or_create(
+                enrollment=enrollment, lesson=lesson
+            )[0]
+            if not request.data.get('skipped'):
+                progress.is_completed = False
+                progress.status = LessonProgress.Status.NEEDS_REVIEW
+                progress.mastery_state = LessonProgress.MasteryState.ATTEMPTED
+                progress.completed_at = None
+                progress.save(update_fields=['is_completed', 'status', 'mastery_state', 'completed_at', 'updated_at'])
 
         recalculate_enrollment_progress(enrollment)
         return Response(self.get_serializer(progress).data)
@@ -276,6 +312,34 @@ class ActivityLogViewSet(viewsets.ReadOnlyModelViewSet):
         return ActivityLog.objects.filter(user=self.request.user)
 
 
+class StudyHeartbeatView(APIView):
+    """Records bounded active study time (max 300s/call) for real study hours & streaks (PQA-10)."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        enrollment_id = request.data.get('enrollment_id')
+        lesson_id = request.data.get('lesson_id')
+        raw_seconds = request.data.get('seconds_delta', 30)
+        try:
+            seconds_delta = int(raw_seconds)
+        except (TypeError, ValueError):
+            return Response({'error': 'seconds_delta must be an integer.'}, status=status.HTTP_400_BAD_REQUEST)
+        if not enrollment_id:
+            return Response({'error': 'enrollment_id is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        enrollment = Enrollment.objects.select_related('course').filter(pk=enrollment_id, user=request.user).first()
+        if not enrollment:
+            return Response({'error': 'Enrollment not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        lesson = None
+        if lesson_id:
+            lesson = Lesson.objects.filter(pk=lesson_id, module__course=enrollment.course).first()
+
+        data = record_study_heartbeat(enrollment=enrollment, lesson=lesson, seconds_delta=seconds_delta)
+        return Response(data, status=status.HTTP_200_OK)
+
+
 class DashboardView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
@@ -283,6 +347,7 @@ class DashboardView(APIView):
         from api.serializers import UserSerializer
 
         user = request.user
+        evaluate_and_award_achievements(user)
         enrollments = Enrollment.objects.filter(user=user).select_related('course')
         active = enrollments.filter(status=Enrollment.Status.ACTIVE)
         completed = enrollments.filter(status=Enrollment.Status.COMPLETED)
@@ -290,6 +355,17 @@ class DashboardView(APIView):
         total_minutes = enrollments.aggregate(total=Sum('total_study_time_minutes'))['total'] or 0
         recent = ActivityLog.objects.filter(user=user).order_by('-created_at')[:10]
         earned = UserAchievement.objects.filter(user=user).count()
+        mastered_lessons = LessonProgress.objects.filter(
+            enrollment__user=user,
+            is_completed=True,
+            mastery_state=LessonProgress.MasteryState.MASTERED,
+        ).count()
+        passed_quizzes = QuizAttempt.objects.filter(
+            enrollment__user=user,
+            attempt_type=QuizAttempt.AttemptType.TOPIC_QUIZ,
+            passed=True,
+        ).count()
+        streak_days = compute_user_streak_days(user)
 
         return Response({
             'user': UserSerializer(user).data,
@@ -299,8 +375,10 @@ class DashboardView(APIView):
                 'completed_courses': completed.count(),
                 'average_progress': round(float(avg_progress), 1),
                 'study_time_hours': round(total_minutes / 60, 1),
-                'streak_days': 0,
+                'streak_days': streak_days,
                 'achievements_earned': earned,
+                'mastered_lessons_count': mastered_lessons,
+                'passed_quizzes_count': passed_quizzes,
             },
             'recent_activities': ActivityLogSerializer(recent, many=True).data,
             'active_enrollments': EnrollmentSerializer(active[:5], many=True).data,

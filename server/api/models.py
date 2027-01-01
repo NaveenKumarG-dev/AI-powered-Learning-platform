@@ -330,12 +330,37 @@ class Lesson(models.Model):
 
 
 class LessonProgress(models.Model):
+    class Status(models.TextChoices):
+        NOT_STARTED = 'not_started', 'Not Started'
+        VIEWED = 'viewed', 'Viewed / Studied'
+        QUIZ_ATTEMPTED = 'quiz_attempted', 'Quiz Attempted'
+        NEEDS_REVIEW = 'needs_review', 'Needs Review'
+        PASSED = 'passed', 'Passed'
+        SKIPPED = 'skipped', 'Skipped Ahead'
+        COMPLETED = 'completed', 'Completed (Mastered)'
+
+    class MasteryState(models.TextChoices):
+        NOT_STARTED = 'not_started', 'Not Started'
+        ATTEMPTED = 'attempted', 'Attempted'
+        FAMILIAR = 'familiar', 'Familiar'
+        MASTERED = 'mastered', 'Mastered'
+
     enrollment = models.ForeignKey(
         Enrollment, on_delete=models.CASCADE, related_name='lesson_progresses',
     )
     lesson = models.ForeignKey(
         Lesson, on_delete=models.CASCADE, related_name='user_progresses',
     )
+    status = models.CharField(
+        max_length=20, choices=Status.choices, default=Status.NOT_STARTED, db_index=True,
+    )
+    mastery_state = models.CharField(
+        max_length=15, choices=MasteryState.choices, default=MasteryState.NOT_STARTED, db_index=True,
+    )
+    viewed_at = models.DateTimeField(null=True, blank=True)
+    best_quiz_score = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+    attempts_count = models.PositiveIntegerField(default=0)
+    skip_acknowledged = models.BooleanField(default=False)
     is_completed = models.BooleanField(default=False)
     completed_at = models.DateTimeField(null=True, blank=True)
     time_spent_minutes = models.PositiveIntegerField(default=0)
@@ -349,10 +374,11 @@ class LessonProgress(models.Model):
         ]
         indexes = [
             models.Index(fields=['enrollment', 'is_completed']),
+            models.Index(fields=['enrollment', 'mastery_state']),
         ]
 
     def __str__(self):
-        return f'{self.enrollment.user.email} – {self.lesson.title}'
+        return f'{self.enrollment.user.email} – {self.lesson.title} ({self.status})'
 
 
 # ===========================================================================
@@ -371,6 +397,7 @@ class Resource(models.Model):
         IMAGE = 'image', 'Image (PNG)'
         REEL = 'reel', 'Short Reel'
         CODE_EXERCISE = 'code_exercise', 'Code Exercise'
+        REMEDIATION = 'remediation', 'Remediation Notes'
 
     lesson = models.ForeignKey(Lesson, on_delete=models.CASCADE, related_name='resources')
     resource_type = models.CharField(max_length=15, choices=ResourceType.choices)
@@ -460,6 +487,7 @@ class DiagnosticSession(models.Model):
     course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='diagnostic_sessions')
     questions_data = models.JSONField(default=list)
     question_count_reasoning = models.TextField(blank=True, default='')
+    scoring_metadata = models.JSONField(default=dict, blank=True)
     status = models.CharField(max_length=15, choices=Status.choices, default=Status.OPEN, db_index=True)
     expires_at = models.DateTimeField(db_index=True)
     submitted_at = models.DateTimeField(null=True, blank=True)
@@ -537,6 +565,9 @@ class QuizAttempt(models.Model):
     )
     attempt_type = models.CharField(max_length=15, choices=AttemptType.choices)
     score_percent = models.DecimalField(max_digits=5, decimal_places=2, default=0.00)
+    passed = models.BooleanField(default=False)
+    pass_threshold = models.PositiveSmallIntegerField(default=80)
+    diagnosis_confidence = models.CharField(max_length=12, blank=True, default='')
     total_questions = models.PositiveSmallIntegerField(default=0)
     correct_answers = models.PositiveSmallIntegerField(default=0)
     time_taken_seconds = models.PositiveIntegerField(null=True, blank=True)
@@ -588,6 +619,12 @@ class CodingProblem(models.Model):
         INTERMEDIATE = 'intermediate', 'Intermediate'
         DIFFICULT = 'difficult', 'Difficult'
 
+    class VerificationStatus(models.TextChoices):
+        DRAFT = 'draft', 'Draft'
+        UNVERIFIED = 'unverified', 'Unverified Practice'
+        VERIFIED = 'verified', 'Sandbox Verified'
+        INVALID = 'invalid', 'Invalid'
+
     course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='coding_problems')
     module = models.ForeignKey(
         Module, on_delete=models.CASCADE, related_name='coding_problems', null=True, blank=True,
@@ -605,6 +642,13 @@ class CodingProblem(models.Model):
     hints = models.JSONField(default=list, blank=True)
     is_generated = models.BooleanField(default=False)
     is_verified = models.BooleanField(default=False)
+    verification_status = models.CharField(
+        max_length=16,
+        choices=VerificationStatus.choices,
+        default=VerificationStatus.UNVERIFIED,
+        db_index=True,
+    )
+    verification_notes = models.TextField(blank=True, default='')
     generation_provider = models.CharField(max_length=50, blank=True, default='')
     generation_model = models.CharField(max_length=100, blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True)
@@ -719,6 +763,7 @@ class ModuleProgress(models.Model):
     class Status(models.TextChoices):
         LOCKED = 'locked', 'Locked'
         IN_PROGRESS = 'in_progress', 'In Progress'
+        NEEDS_REVIEW = 'needs_review', 'Needs Review'
         COMPLETED = 'completed', 'Completed'
 
     enrollment = models.ForeignKey(
@@ -729,6 +774,8 @@ class ModuleProgress(models.Model):
     )
     status = models.CharField(max_length=15, choices=Status.choices, default=Status.LOCKED)
     progress_percent = models.DecimalField(max_digits=5, decimal_places=2, default=0.00)
+    best_score_percent = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+    mastered_topics_count = models.PositiveIntegerField(default=0)
     started_at = models.DateTimeField(null=True, blank=True)
     completed_at = models.DateTimeField(null=True, blank=True)
     time_spent_minutes = models.PositiveIntegerField(default=0)
@@ -826,6 +873,11 @@ class ActivityLog(models.Model):
         COURSE_STARTED = 'course_started', 'Course Started'
         ASSESSMENT_PASSED = 'assessment_passed', 'Assessment Passed'
         QUIZ_COMPLETED = 'quiz_completed', 'Quiz Completed'
+        QUIZ_FAILED = 'quiz_failed', 'Quiz Needs Review'
+        LESSON_VIEWED = 'lesson_viewed', 'Lesson Studied'
+        TOPIC_SKIPPED = 'topic_skipped', 'Topic Skipped Ahead'
+        REMEDIATION_GENERATED = 'remediation_generated', 'Remediation Generated'
+        STUDY_SESSION = 'study_session', 'Study Session'
         ACHIEVEMENT_EARNED = 'achievement_earned', 'Achievement Earned'
         COURSE_COMPLETED = 'course_completed', 'Course Completed'
         PODCAST_GENERATED = 'podcast_generated', 'Podcast Generated'
@@ -849,6 +901,31 @@ class ActivityLog(models.Model):
 
     def __str__(self):
         return f'{self.user.email} – {self.title or self.activity_type}'
+
+
+# ===========================================================================
+# 13b. StudySession (real active study duration tracking — PQA-10)
+# ===========================================================================
+
+class StudySession(models.Model):
+    """Tracks bounded active study heartbeats per learner & enrollment."""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='study_sessions')
+    enrollment = models.ForeignKey(Enrollment, on_delete=models.CASCADE, related_name='study_sessions')
+    lesson = models.ForeignKey(Lesson, on_delete=models.SET_NULL, related_name='study_sessions', null=True, blank=True)
+    started_at = models.DateTimeField(auto_now_add=True)
+    last_heartbeat_at = models.DateTimeField(auto_now_add=True)
+    duration_seconds = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = 'study_sessions'
+        indexes = [
+            models.Index(fields=['user', '-last_heartbeat_at']),
+            models.Index(fields=['enrollment', '-last_heartbeat_at']),
+        ]
+
+    def __str__(self):
+        return f'StudySession({self.user_id}, enr={self.enrollment_id}, {self.duration_seconds}s)'
 
 
 # ===========================================================================

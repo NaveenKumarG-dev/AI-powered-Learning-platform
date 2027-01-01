@@ -134,9 +134,13 @@ class ModuleProgressSerializer(serializers.ModelSerializer):
         model = ModuleProgress
         fields = (
             'id', 'enrollment', 'module', 'status', 'progress_percent',
+            'best_score_percent', 'mastered_topics_count',
             'started_at', 'completed_at', 'time_spent_minutes',
         )
-        read_only_fields = ('id', 'enrollment', 'module', 'status', 'progress_percent', 'started_at', 'completed_at')
+        read_only_fields = (
+            'id', 'enrollment', 'module', 'status', 'progress_percent',
+            'best_score_percent', 'mastered_topics_count', 'started_at', 'completed_at',
+        )
 
 
 class LessonProgressSerializer(serializers.ModelSerializer):
@@ -147,10 +151,16 @@ class LessonProgressSerializer(serializers.ModelSerializer):
         model = LessonProgress
         fields = (
             'id', 'enrollment', 'lesson', 'lesson_title', 'module_id',
+            'status', 'mastery_state', 'viewed_at', 'best_quiz_score',
+            'attempts_count', 'skip_acknowledged',
             'is_completed', 'completed_at', 'time_spent_minutes',
             'created_at', 'updated_at',
         )
-        read_only_fields = ('id', 'enrollment', 'completed_at', 'created_at', 'updated_at')
+        read_only_fields = (
+            'id', 'enrollment', 'status', 'mastery_state', 'viewed_at',
+            'best_quiz_score', 'attempts_count', 'skip_acknowledged',
+            'is_completed', 'completed_at', 'created_at', 'updated_at',
+        )
 
 
 class LearningRoadmapSerializer(serializers.ModelSerializer):

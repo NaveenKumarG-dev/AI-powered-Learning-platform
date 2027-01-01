@@ -1,5 +1,6 @@
 """Server-authoritative diagnostic assessments, content generation, quizzes, mindmaps, and remediation."""
 
+import logging
 from datetime import timedelta
 
 from django.db import transaction
@@ -15,8 +16,6 @@ from api.models import (
     Enrollment,
     LearningRoadmap,
     Lesson,
-    LessonProgress,
-    ModuleProgress,
     PersonalizedSyllabus,
     Question,
     QuizAnswer,
@@ -41,6 +40,12 @@ from api.services.assessment_service import get_assessment_service
 from api.services.dynamic_script_service import get_dynamic_script_service
 from api.services.mindmap_service import MindMapService
 from api.services.pre_assessment_service import PreKnowledgeAssessment
+from api.services.progression_service import (
+    get_mastery_pass_threshold,
+    record_lesson_viewed,
+    record_skip_ahead,
+    record_topic_quiz_result,
+)
 from api.services.syllabus_service import SyllabusGenerator
 from api.throttles import AIGenerationRateThrottle
 
@@ -48,9 +53,10 @@ from .helpers import (
     ai_error_response,
     get_or_create_module_from_syllabus,
     get_topic_description_from_syllabus,
-    recalculate_enrollment_progress,
     user_has_lesson_access,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class InitialAssessmentView(APIView):
@@ -199,7 +205,14 @@ class EvaluateAssessmentView(APIView):
         with transaction.atomic():
             session.status = DiagnosticSession.Status.SUBMITTED
             session.submitted_at = timezone.now()
-            session.save(update_fields=['status', 'submitted_at'])
+            session.scoring_metadata = {
+                'scoring_method': assessment_result.scoring_method,
+                'raw_answered_percentage': assessment_result.raw_answered_percentage,
+                'weighted_score_percentage': assessment_result.weighted_score_percentage,
+                'diagnosis_confidence': assessment_result.diagnosis_confidence,
+                'contradiction_detected': assessment_result.contradiction_detected,
+            }
+            session.save(update_fields=['status', 'submitted_at', 'scoring_metadata'])
 
             enrollment = Enrollment.objects.create(
                 user=request.user,
@@ -240,6 +253,9 @@ class EvaluateAssessmentView(APIView):
                 enrollment=enrollment,
                 attempt_type=QuizAttempt.AttemptType.DIAGNOSTIC,
                 score_percent=assessment_result.knowledge_percentage,
+                passed=True,
+                pass_threshold=0,
+                diagnosis_confidence=assessment_result.diagnosis_confidence,
                 correct_answers=assessment_result.correct_answers,
                 total_questions=assessment_result.total_questions,
                 weak_areas=assessment_result.weak_topics,
@@ -249,10 +265,14 @@ class EvaluateAssessmentView(APIView):
                 user=request.user,
                 activity_type=ActivityLog.ActivityType.COURSE_STARTED,
                 title=f'Started {course.title}',
-                description=f'Completed diagnostic assessment ({assessment_result.knowledge_level}).',
+                description=(
+                    f'Completed diagnostic assessment ({assessment_result.knowledge_level}, '
+                    f'confidence: {assessment_result.diagnosis_confidence}).'
+                ),
                 metadata={
                     'course_id': course.id,
                     'knowledge_level': assessment_result.knowledge_level,
+                    'diagnosis_confidence': assessment_result.diagnosis_confidence,
                     'review_status': syllabus_wf.review_status,
                 },
             )
@@ -297,6 +317,63 @@ class GenerateTopicContentView(APIView):
     permission_classes = [permissions.IsAuthenticated]
     throttle_classes = [AIGenerationRateThrottle]
 
+    def get(self, request):
+        """Read-only hydration of cached lesson notes, remediation notes, and mastery state (0 LLM calls)."""
+        enrollment_id = request.query_params.get('enrollment_id')
+        module_id = request.query_params.get('module_id')
+        topic_name = (request.query_params.get('topic_name') or '').strip()
+        if not enrollment_id or not module_id or not topic_name:
+            return Response(
+                {'error': 'enrollment_id, module_id, and topic_name are required.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        enrollment = Enrollment.objects.select_related('course').filter(
+            pk=enrollment_id, user=request.user,
+        ).first()
+        if not enrollment:
+            return Response({'error': 'Enrollment not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        module = get_or_create_module_from_syllabus(enrollment, int(module_id))
+        if not module:
+            return Response({'exists': False}, status=status.HTTP_200_OK)
+
+        lesson = Lesson.objects.filter(module=module, title=topic_name).exclude(content='').first()
+        if not lesson:
+            return Response({'exists': False}, status=status.HTTP_200_OK)
+
+        lp = record_lesson_viewed(enrollment, lesson)
+        latest_notes = Resource.objects.filter(
+            lesson=lesson, resource_type=Resource.ResourceType.NOTES,
+        ).order_by('-created_at').first()
+        remediation_resources = list(
+            Resource.objects.filter(
+                lesson=lesson, resource_type=Resource.ResourceType.REMEDIATION,
+            ).order_by('-created_at')[:5]
+        )
+        remediation_notes = []
+        for r in remediation_resources:
+            if isinstance(r.content_json, dict) and isinstance(r.content_json.get('remediation_notes'), list):
+                remediation_notes.extend(r.content_json['remediation_notes'])
+
+        return Response({
+            'exists': True,
+            'cached': True,
+            'lesson_id': lesson.id,
+            'content': lesson.content,
+            'review_status': (latest_notes.content_json or {}).get('review_status', '') if latest_notes else '',
+            'review_feedback': (latest_notes.content_json or {}).get('review_feedback', '') if latest_notes else '',
+            'remediation_notes': remediation_notes,
+            'lesson_progress': {
+                'status': lp.status,
+                'mastery_state': lp.mastery_state,
+                'is_completed': lp.is_completed,
+                'best_quiz_score': float(lp.best_quiz_score) if lp.best_quiz_score is not None else None,
+                'attempts_count': lp.attempts_count,
+                'skip_acknowledged': lp.skip_acknowledged,
+            },
+        })
+
     def post(self, request):
         serializer = GenerateTopicContentRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -316,14 +393,28 @@ class GenerateTopicContentView(APIView):
         if not payload['regenerate']:
             existing = Lesson.objects.filter(module=module, title=topic_name).exclude(content='').first()
             if existing:
-                return Response({'lesson_id': existing.id, 'content': existing.content, 'cached': True})
+                lp = record_lesson_viewed(enrollment, existing)
+                return Response({
+                    'lesson_id': existing.id,
+                    'content': existing.content,
+                    'cached': True,
+                    'lesson_progress': {
+                        'status': lp.status,
+                        'mastery_state': lp.mastery_state,
+                        'is_completed': lp.is_completed,
+                        'best_quiz_score': float(lp.best_quiz_score) if lp.best_quiz_score is not None else None,
+                        'attempts_count': lp.attempts_count,
+                        'skip_acknowledged': lp.skip_acknowledged,
+                    },
+                })
 
         topic_desc = get_topic_description_from_syllabus(enrollment, payload['module_id'], topic_name)
         try:
             wf = get_assessment_service().generate_topic_content(
                 enrollment.course.title,
                 topic_name,
-                enrollment.learning_style_override or 'summary',
+                # PQA-13: Use actual study_method_preference instead of learning_style_override ('videos'/'summary').
+                enrollment.study_method_preference or 'real_world',
                 topic_desc,
                 system_prompt=enrollment.ai_system_prompt or None,
                 user=request.user,
@@ -347,23 +438,48 @@ class GenerateTopicContentView(APIView):
             resource_type=Resource.ResourceType.NOTES,
             title=f'{topic_name} - Notes #{notes_count + 1}',
             content_text=wf.value,
+            content_json={
+                'version': notes_count + 1,
+                'review_status': wf.review_status,
+                'review_feedback': wf.feedback,
+                'reviewed_chunks': wf.reviewed_chunks,
+                'reviewed_chars': wf.reviewed_chars,
+            },
             is_generated=True,
             generation_provider=cfg.provider,
             generation_model=cfg.default_model,
         )
 
-        # Best-effort RAG indexing into MySQL DocumentChunk (non-fatal if embeddings unavailable)
+        # Track study view (NOT completion/mastery!)
+        lp = record_lesson_viewed(enrollment, lesson)
+
+        # Best-effort RAG indexing into MySQL DocumentChunk (log explicitly instead of silent pass!)
+        rag_indexed = True
         try:
             index_lesson_content(lesson, user=request.user)
-        except Exception:
-            pass
+        except Exception as exc:
+            rag_indexed = False
+            logger.warning(
+                'RAG indexing failed for lesson_id=%s (%s)', lesson.id, exc.__class__.__name__,
+            )
 
         return Response({
             'lesson_id': lesson.id,
             'content': wf.value,
             'review_status': wf.review_status,
             'review_feedback': wf.feedback,
+            'reviewed_chunks': wf.reviewed_chunks,
+            'reviewed_chars': wf.reviewed_chars,
+            'rag_indexed': rag_indexed,
             'cached': False,
+            'lesson_progress': {
+                'status': lp.status,
+                'mastery_state': lp.mastery_state,
+                'is_completed': lp.is_completed,
+                'best_quiz_score': float(lp.best_quiz_score) if lp.best_quiz_score is not None else None,
+                'attempts_count': lp.attempts_count,
+                'skip_acknowledged': lp.skip_acknowledged,
+            },
         })
 
 
@@ -589,6 +705,8 @@ class EvaluateTopicQuizView(APIView):
 
         total = len(question_ids)
         score_percent = round((correct_count / total) * 100) if total else 0
+        pass_threshold = get_mastery_pass_threshold()
+        passed = score_percent >= pass_threshold
 
         with transaction.atomic():
             attempt = QuizAttempt.objects.create(
@@ -597,6 +715,8 @@ class EvaluateTopicQuizView(APIView):
                 lesson=lesson,
                 attempt_type=QuizAttempt.AttemptType.TOPIC_QUIZ,
                 score_percent=score_percent,
+                passed=passed,
+                pass_threshold=pass_threshold,
                 total_questions=total,
                 correct_answers=correct_count,
                 weak_areas=weak_areas,
@@ -606,34 +726,70 @@ class EvaluateTopicQuizView(APIView):
                 QuizAnswer(attempt=attempt, question=q, selected_option_index=sel_idx, is_correct=is_c)
                 for q, sel_idx, is_c in records
             ])
-            ModuleProgress.objects.update_or_create(
+            # PQA-01: Mastery gating — failed quizzes NEVER mark lessons/modules mastered or unlock next module.
+            prog = record_topic_quiz_result(
                 enrollment=enrollment,
                 module=module,
-                defaults={'status': ModuleProgress.Status.COMPLETED, 'completed_at': timezone.now()},
-            )
-            if lesson:
-                LessonProgress.objects.update_or_create(
-                    enrollment=enrollment,
-                    lesson=lesson,
-                    defaults={'is_completed': True, 'completed_at': timezone.now()},
-                )
-            recalculate_enrollment_progress(enrollment)
-            ActivityLog.objects.create(
-                user=request.user,
-                activity_type=ActivityLog.ActivityType.QUIZ_COMPLETED,
-                title=f'Completed quiz for {module.title}',
-                description=f'Scored {correct_count}/{total} ({score_percent}%).',
-                metadata={'course_id': enrollment.course_id, 'module_id': module.id, 'score_percent': score_percent},
+                lesson=lesson,
+                score_percent=score_percent,
+                total_questions=total,
+                correct_count=correct_count,
+                weak_areas=weak_areas,
+                threshold=pass_threshold,
             )
 
         evaluation = {
+            'attempt_id': attempt.id,
             'score': f'{correct_count}/{total}',
             'correct_count': correct_count,
             'total_questions': total,
             'score_percent': score_percent,
+            'passed': prog['passed'],
+            'pass_threshold': prog['pass_threshold'],
+            'mastery_state': prog['mastery_state'],
+            'lesson_status': prog['lesson_status'],
+            'module_status': prog['module_status'],
+            'module_completed': prog['module_completed'],
+            'next_module_unlocked': prog['next_module_unlocked'],
+            'overall_progress': prog['overall_progress'],
+            'attempts_count': prog['attempts_count'],
+            'best_quiz_score': prog['best_quiz_score'],
+            'achievements_awarded': prog['achievements_awarded'],
             'weak_areas': weak_areas,
         }
         return Response({'evaluation': evaluation, 'progress_updated': True})
+
+
+class SkipTopicView(APIView):
+    """Explicit skip-ahead action clearly separated from mastery (PQA-01)."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        enrollment_id = request.data.get('enrollment_id')
+        lesson_id = request.data.get('lesson_id')
+        if not enrollment_id or not lesson_id:
+            return Response(
+                {'error': 'enrollment_id and lesson_id are required.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        enrollment = Enrollment.objects.select_related('course').filter(
+            pk=enrollment_id, user=request.user,
+        ).first()
+        if not enrollment:
+            return Response({'error': 'Enrollment not found.'}, status=status.HTTP_404_NOT_FOUND)
+        lesson = Lesson.objects.filter(pk=lesson_id, module__course=enrollment.course).first()
+        if not lesson:
+            return Response({'error': 'Lesson not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        lp = record_skip_ahead(enrollment, lesson)
+        return Response({
+            'lesson_id': lesson.id,
+            'status': lp.status,
+            'mastery_state': lp.mastery_state,
+            'is_completed': lp.is_completed,
+            'skip_acknowledged': lp.skip_acknowledged,
+        })
 
 
 class GenerateRemediationContentView(APIView):
@@ -667,6 +823,43 @@ class GenerateRemediationContentView(APIView):
         except Exception as exc:
             return ai_error_response(exc)
 
+        cfg = get_gemini_config()
         data = wf.value.model_dump()
         data['review_status'] = wf.review_status
+        data['review_feedback'] = wf.feedback
+
+        # PQA-15: Persist targeted remediation notes in MySQL Resource (versioned per lesson)
+        rem_count = Resource.objects.filter(
+            lesson=lesson, resource_type=Resource.ResourceType.REMEDIATION,
+        ).count()
+        combined_md = '\n\n'.join(
+            f"### {item['sub_topic']}\n\n{item['content']}"
+            for item in data.get('remediation_notes', [])
+        )
+        res_obj = Resource.objects.create(
+            lesson=lesson,
+            resource_type=Resource.ResourceType.REMEDIATION,
+            title=f"{payload['topic_name']} - Review Notes #{rem_count + 1}",
+            content_text=combined_md,
+            content_json={
+                'version': rem_count + 1,
+                'weak_areas': payload['weak_areas'],
+                'remediation_notes': data.get('remediation_notes', []),
+                'review_status': wf.review_status,
+                'review_feedback': wf.feedback,
+            },
+            is_generated=True,
+            generation_provider=cfg.provider,
+            generation_model=cfg.default_model,
+        )
+        ActivityLog.objects.create(
+            user=request.user,
+            activity_type=ActivityLog.ActivityType.REMEDIATION_GENERATED,
+            title=f"Generated review notes for {payload['topic_name']}",
+            description=f"Saved targeted remediation for {len(payload['weak_areas'])} weak area(s).",
+            metadata={'lesson_id': lesson.id, 'resource_id': res_obj.id, 'version': rem_count + 1},
+        )
+        data['resource_id'] = res_obj.id
+        data['version'] = rem_count + 1
+        data['created_at'] = res_obj.created_at
         return Response(data)
