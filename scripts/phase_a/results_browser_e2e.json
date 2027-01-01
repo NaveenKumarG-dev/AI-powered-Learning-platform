@@ -1,0 +1,345 @@
+{
+  "legacy_reconciliation_existing_db": {
+    "flagged_count": 1,
+    "records": [
+      {
+        "enrollment_id": 2,
+        "lesson_id": 7,
+        "lesson_title": "Interpreting Slope Coefficients",
+        "best_score_percent": 20.0,
+        "pass_threshold": 80
+      }
+    ]
+  },
+  "legacy_route_redirects": [
+    {
+      "from": "/course-entry",
+      "landed": "http://127.0.0.1:5173/courses/popular",
+      "ok": true
+    },
+    {
+      "from": "/learning-preference",
+      "landed": "http://127.0.0.1:5173/courses/popular",
+      "ok": true
+    },
+    {
+      "from": "/assessment",
+      "landed": "http://127.0.0.1:5173/courses/popular",
+      "ok": true
+    },
+    {
+      "from": "/learning-path",
+      "landed": "http://127.0.0.1:5173/courses/popular",
+      "ok": true
+    },
+    {
+      "from": "/final-quiz",
+      "landed": "http://127.0.0.1:5173/courses/popular",
+      "ok": true
+    }
+  ],
+  "responsive_checks": [
+    {
+      "width": 360,
+      "route": "/dashboard",
+      "scroll_width": 360,
+      "inner_width": 360,
+      "overflow": false
+    },
+    {
+      "width": 360,
+      "route": "/courses/popular",
+      "scroll_width": 360,
+      "inner_width": 360,
+      "overflow": false
+    },
+    {
+      "width": 360,
+      "route": "/courses/46",
+      "scroll_width": 360,
+      "inner_width": 360,
+      "overflow": false
+    },
+    {
+      "width": 360,
+      "route": "/progress",
+      "scroll_width": 360,
+      "inner_width": 360,
+      "overflow": false
+    },
+    {
+      "width": 360,
+      "route": "/settings",
+      "scroll_width": 360,
+      "inner_width": 360,
+      "overflow": false
+    },
+    {
+      "width": 360,
+      "route": "/course/9",
+      "scroll_width": 360,
+      "inner_width": 360,
+      "overflow": false
+    },
+    {
+      "width": 360,
+      "route": "/course/9/module/0/topic/0",
+      "scroll_width": 360,
+      "inner_width": 360,
+      "overflow": false
+    },
+    {
+      "width": 360,
+      "route": "/podcast",
+      "scroll_width": 360,
+      "inner_width": 360,
+      "overflow": false
+    },
+    {
+      "width": 390,
+      "route": "/dashboard",
+      "scroll_width": 390,
+      "inner_width": 390,
+      "overflow": false
+    },
+    {
+      "width": 390,
+      "route": "/courses/popular",
+      "scroll_width": 390,
+      "inner_width": 390,
+      "overflow": false
+    },
+    {
+      "width": 390,
+      "route": "/courses/46",
+      "scroll_width": 390,
+      "inner_width": 390,
+      "overflow": false
+    },
+    {
+      "width": 390,
+      "route": "/progress",
+      "scroll_width": 390,
+      "inner_width": 390,
+      "overflow": false
+    },
+    {
+      "width": 390,
+      "route": "/settings",
+      "scroll_width": 390,
+      "inner_width": 390,
+      "overflow": false
+    },
+    {
+      "width": 390,
+      "route": "/course/9",
+      "scroll_width": 390,
+      "inner_width": 390,
+      "overflow": false
+    },
+    {
+      "width": 390,
+      "route": "/course/9/module/0/topic/0",
+      "scroll_width": 390,
+      "inner_width": 390,
+      "overflow": false
+    },
+    {
+      "width": 390,
+      "route": "/podcast",
+      "scroll_width": 390,
+      "inner_width": 390,
+      "overflow": false
+    },
+    {
+      "width": 768,
+      "route": "/dashboard",
+      "scroll_width": 768,
+      "inner_width": 768,
+      "overflow": false
+    },
+    {
+      "width": 768,
+      "route": "/courses/popular",
+      "scroll_width": 768,
+      "inner_width": 768,
+      "overflow": false
+    },
+    {
+      "width": 768,
+      "route": "/courses/46",
+      "scroll_width": 768,
+      "inner_width": 768,
+      "overflow": false
+    },
+    {
+      "width": 768,
+      "route": "/progress",
+      "scroll_width": 768,
+      "inner_width": 768,
+      "overflow": false
+    },
+    {
+      "width": 768,
+      "route": "/settings",
+      "scroll_width": 768,
+      "inner_width": 768,
+      "overflow": false
+    },
+    {
+      "width": 768,
+      "route": "/course/9",
+      "scroll_width": 768,
+      "inner_width": 768,
+      "overflow": false
+    },
+    {
+      "width": 768,
+      "route": "/course/9/module/0/topic/0",
+      "scroll_width": 768,
+      "inner_width": 768,
+      "overflow": false
+    },
+    {
+      "width": 768,
+      "route": "/podcast",
+      "scroll_width": 768,
+      "inner_width": 768,
+      "overflow": false
+    },
+    {
+      "width": 1366,
+      "route": "/dashboard",
+      "scroll_width": 1366,
+      "inner_width": 1366,
+      "overflow": false
+    },
+    {
+      "width": 1366,
+      "route": "/courses/popular",
+      "scroll_width": 1366,
+      "inner_width": 1366,
+      "overflow": false
+    },
+    {
+      "width": 1366,
+      "route": "/courses/46",
+      "scroll_width": 1366,
+      "inner_width": 1366,
+      "overflow": false
+    },
+    {
+      "width": 1366,
+      "route": "/progress",
+      "scroll_width": 1366,
+      "inner_width": 1366,
+      "overflow": false
+    },
+    {
+      "width": 1366,
+      "route": "/settings",
+      "scroll_width": 1366,
+      "inner_width": 1366,
+      "overflow": false
+    },
+    {
+      "width": 1366,
+      "route": "/course/9",
+      "scroll_width": 1366,
+      "inner_width": 1366,
+      "overflow": false
+    },
+    {
+      "width": 1366,
+      "route": "/course/9/module/0/topic/0",
+      "scroll_width": 1366,
+      "inner_width": 1366,
+      "overflow": false
+    },
+    {
+      "width": 1366,
+      "route": "/podcast",
+      "scroll_width": 1366,
+      "inner_width": 1366,
+      "overflow": false
+    },
+    {
+      "width": 390,
+      "route": "/admin-dashboard",
+      "scroll_width": 390,
+      "inner_width": 390,
+      "overflow": false
+    },
+    {
+      "width": 1366,
+      "route": "/admin-dashboard",
+      "scroll_width": 1366,
+      "inner_width": 1366,
+      "overflow": false
+    }
+  ],
+  "course_page_checks": {
+    "has_25_min_fallback": true,
+    "has_diagnosed_beginner": true,
+    "has_catalog_advanced": true,
+    "has_1_topic_singular": true,
+    "module_2_locked_text": true
+  },
+  "course_details_checks": {
+    "has_invalid_date": false,
+    "has_1_modules_bug": false,
+    "has_use_this_path_misleading": false,
+    "has_preview_or_start_diagnostic": true
+  },
+  "topic_hydration_and_rendering": {
+    "hydrated_without_llm_post": true,
+    "katex_inline_or_total": 6,
+    "katex_display": 1,
+    "gfm_table_count": 1,
+    "persisted_remediation_visible": true
+  },
+  "mastery_gating_flow": {
+    "fail_hides_continue_anyway": true,
+    "fail_shows_retry": true,
+    "fail_shows_skip_not_mastered": true,
+    "fail_persisted_after_reload": true,
+    "remediation_and_needs_review_persisted_after_relogin": true,
+    "pass_unlocked_module_2": true,
+    "landed_after_pass": "http://127.0.0.1:5173/course/9/module/1/topic/0"
+  },
+  "progress_page_check": {
+    "track_bg_css": "oklab(0.999994 0.0000455678 0.0000200868 / 0.2)",
+    "is_translucent_not_solid_white": true,
+    "shows_mastered_lessons_label": true,
+    "shows_streak_days_nonzero": true
+  },
+  "coding_containment_check": {
+    "has_unverified_banner": true,
+    "has_false_verified_badge": false
+  },
+  "console_errors": [
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "console_warnings": [
+    "Selector unknown returned a different result when called with the same parameters. This can lead to unnecessary rerenders.\nSelectors that return a new reference (such as an object or an array) should be memoized: https://redux.js.org/usage/",
+    "Selector unknown returned a different result when called with the same parameters. This can lead to unnecessary rerenders.\nSelectors that return a new reference (such as an object or an array) should be memoized: https://redux.js.org/usage/",
+    "Selector unknown returned a different result when called with the same parameters. This can lead to unnecessary rerenders.\nSelectors that return a new reference (such as an object or an array) should be memoized: https://redux.js.org/usage/",
+    "Selector unknown returned a different result when called with the same parameters. This can lead to unnecessary rerenders.\nSelectors that return a new reference (such as an object or an array) should be memoized: https://redux.js.org/usage/",
+    "Selector unknown returned a different result when called with the same parameters. This can lead to unnecessary rerenders.\nSelectors that return a new reference (such as an object or an array) should be memoized: https://redux.js.org/usage/",
+    "Selector unknown returned a different result when called with the same parameters. This can lead to unnecessary rerenders.\nSelectors that return a new reference (such as an object or an array) should be memoized: https://redux.js.org/usage/",
+    "Selector unknown returned a different result when called with the same parameters. This can lead to unnecessary rerenders.\nSelectors that return a new reference (such as an object or an array) should be memoized: https://redux.js.org/usage/",
+    "Selector unknown returned a different result when called with the same parameters. This can lead to unnecessary rerenders.\nSelectors that return a new reference (such as an object or an array) should be memoized: https://redux.js.org/usage/",
+    "Selector unknown returned a different result when called with the same parameters. This can lead to unnecessary rerenders.\nSelectors that return a new reference (such as an object or an array) should be memoized: https://redux.js.org/usage/",
+    "Selector unknown returned a different result when called with the same parameters. This can lead to unnecessary rerenders.\nSelectors that return a new reference (such as an object or an array) should be memoized: https://redux.js.org/usage/",
+    "Selector unknown returned a different result when called with the same parameters. This can lead to unnecessary rerenders.\nSelectors that return a new reference (such as an object or an array) should be memoized: https://redux.js.org/usage/",
+    "Selector unknown returned a different result when called with the same parameters. This can lead to unnecessary rerenders.\nSelectors that return a new reference (such as an object or an array) should be memoized: https://redux.js.org/usage/",
+    "Selector unknown returned a different result when called with the same parameters. This can lead to unnecessary rerenders.\nSelectors that return a new reference (such as an object or an array) should be memoized: https://redux.js.org/usage/",
+    "Selector unknown returned a different result when called with the same parameters. This can lead to unnecessary rerenders.\nSelectors that return a new reference (such as an object or an array) should be memoized: https://redux.js.org/usage/",
+    "Selector unknown returned a different result when called with the same parameters. This can lead to unnecessary rerenders.\nSelectors that return a new reference (such as an object or an array) should be memoized: https://redux.js.org/usage/"
+  ],
+  "post_llm_calls_on_topic_load": 0,
+  "mobile_drawer_check": {
+    "opened": true,
+    "closed_on_escape": true
+  }
+}

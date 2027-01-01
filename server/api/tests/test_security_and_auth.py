@@ -7,6 +7,7 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.core import mail
+from django.core.cache import cache
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework import status
@@ -24,6 +25,7 @@ from api.tests.utils import create_course_tree, create_user
 
 class AuthAndSecurityTests(TestCase):
     def setUp(self):
+        cache.clear()
         self.client = APIClient()
         self.user_a = create_user('alice@example.com', 'StrongPass!123')
         self.user_b = create_user('bob@example.com', 'StrongPass!456')

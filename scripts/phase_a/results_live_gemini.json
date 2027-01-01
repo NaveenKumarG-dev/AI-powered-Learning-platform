@@ -1,0 +1,214 @@
+{
+  "provider": "google_gemini",
+  "default_model": "gemini-3.5-flash-lite",
+  "review_model": "gemini-3.5-flash-lite",
+  "syllabus_max_output_tokens": 8192,
+  "review_chunk_chars": 4500,
+  "prompt_version": "2.0.0",
+  "syllabi": [
+    {
+      "domain": "Machine Learning",
+      "course_name": "Linear Regression",
+      "catalog_difficulty": "Beginner",
+      "ok": true,
+      "elapsed_s": 10.14,
+      "review_status": "needs_review",
+      "total_modules": 4,
+      "total_topics": 8,
+      "total_estimated_hours": 2.5,
+      "diagnosed_level": "advanced",
+      "difficulty_level": "advanced",
+      "catalog_difficulty_preserved": "Beginner",
+      "all_modules_have_duration": true,
+      "reviewed_chunks": 1,
+      "reviewed_chars": 1771
+    },
+    {
+      "domain": "Python Programming",
+      "course_name": "Python Decorators",
+      "catalog_difficulty": "Intermediate",
+      "ok": true,
+      "elapsed_s": 6.33,
+      "review_status": "needs_review",
+      "total_modules": 4,
+      "total_topics": 5,
+      "total_estimated_hours": 2.5,
+      "diagnosed_level": "beginner",
+      "difficulty_level": "beginner",
+      "catalog_difficulty_preserved": "Intermediate",
+      "all_modules_have_duration": true,
+      "reviewed_chunks": 1,
+      "reviewed_chars": 1389
+    },
+    {
+      "domain": "Mathematics",
+      "course_name": "Bayes' Theorem",
+      "catalog_difficulty": "Intermediate",
+      "ok": true,
+      "elapsed_s": 4.08,
+      "review_status": "needs_review",
+      "total_modules": 4,
+      "total_topics": 4,
+      "total_estimated_hours": 3.0,
+      "diagnosed_level": "intermediate",
+      "difficulty_level": "intermediate",
+      "catalog_difficulty_preserved": "Intermediate",
+      "all_modules_have_duration": true,
+      "reviewed_chunks": 1,
+      "reviewed_chars": 1204
+    }
+  ],
+  "diagnostic_check": {
+    "ok": true,
+    "count_deterministic": 9,
+    "count_elapsed_ms": 0.0,
+    "generated_count": 6,
+    "all_have_im_not_sure_at_idx_3": true,
+    "difficulty_hints": [
+      "Advanced",
+      "Beginner",
+      "Intermediate"
+    ],
+    "elapsed_s": 3.66,
+    "sample_question": {
+      "question_text": "What does the prior probability represent in Bayes' theorem?",
+      "topic": "Prior Probability",
+      "options": [
+        "Belief about a hypothesis before observing new evidence",
+        "Probability of the evidence given a false hypothesis",
+        "Final calculated probability after all data is processed",
+        "I'm not sure"
+      ],
+      "correct_answer_index": 0,
+      "explanation": "The prior is the initial degree of belief in a hypothesis before considering any new observed evidence.",
+      "difficulty_hint": "Beginner"
+    }
+  },
+  "chunked_reviewer_check": {
+    "ok": true,
+    "total_chars": 8559,
+    "error_starts_at_char": 8304,
+    "chunks_reviewed": 2,
+    "approved": false,
+    "caught_planted_error": true,
+    "issues": [
+      "[section 1/2] Severe repetition of content",
+      "[section 1/2] Lack of structural progression across sections",
+      "[section 2/2] Excessive repetition of identical text sections",
+      "[section 2/2] Factually incorrect statement regarding basic arithmetic (2 + 2 = 7)",
+      "[section 2/2] Factually incorrect machine learning theory regarding irrelevant features and overfitting/variance reduction"
+    ],
+    "feedback": "[section 1/2] The candidate content suffers from severe and repetitive text duplication, repeating the exact same section twelve times. This does not meet the standards for clean undergraduate lecture notes. | [section 2/2] The candidate content is severely flawed. It contains repetitive boilerplate text for the gradient descent section, and the 'Final Summary Check' contains completely incorrect ",
+    "elapsed_s": 4.61
+  },
+  "recent_token_usage_sample": [
+    {
+      "activity_type": "content_review",
+      "model_name": "gemini-3.5-flash-lite",
+      "input_tokens": 1098,
+      "output_tokens": 150,
+      "latency_ms": 2481,
+      "is_estimated": false,
+      "total_tokens": 1248
+    },
+    {
+      "activity_type": "content_review",
+      "model_name": "gemini-3.5-flash-lite",
+      "input_tokens": 1049,
+      "output_tokens": 74,
+      "latency_ms": 1382,
+      "is_estimated": false,
+      "total_tokens": 1123
+    },
+    {
+      "activity_type": "assessment",
+      "model_name": "gemini-3.5-flash-lite",
+      "input_tokens": 213,
+      "output_tokens": 894,
+      "latency_ms": 3300,
+      "is_estimated": false,
+      "total_tokens": 1107
+    },
+    {
+      "activity_type": "content_review",
+      "model_name": "gemini-3.5-flash-lite",
+      "input_tokens": 408,
+      "output_tokens": 74,
+      "latency_ms": 1089,
+      "is_estimated": false,
+      "total_tokens": 482
+    },
+    {
+      "activity_type": "syllabus",
+      "model_name": "gemini-3.5-flash-lite",
+      "input_tokens": 264,
+      "output_tokens": 719,
+      "latency_ms": 2253,
+      "is_estimated": false,
+      "total_tokens": 983
+    },
+    {
+      "activity_type": "content_review",
+      "model_name": "gemini-3.5-flash-lite",
+      "input_tokens": 447,
+      "output_tokens": 130,
+      "latency_ms": 2885,
+      "is_estimated": false,
+      "total_tokens": 577
+    },
+    {
+      "activity_type": "syllabus",
+      "model_name": "gemini-3.5-flash-lite",
+      "input_tokens": 272,
+      "output_tokens": 816,
+      "latency_ms": 2692,
+      "is_estimated": false,
+      "total_tokens": 1088
+    },
+    {
+      "activity_type": "content_review",
+      "model_name": "gemini-3.5-flash-lite",
+      "input_tokens": 520,
+      "output_tokens": 150,
+      "latency_ms": 2807,
+      "is_estimated": false,
+      "total_tokens": 670
+    },
+    {
+      "activity_type": "syllabus",
+      "model_name": "gemini-3.5-flash-lite",
+      "input_tokens": 269,
+      "output_tokens": 1072,
+      "latency_ms": 4367,
+      "is_estimated": false,
+      "total_tokens": 1341
+    },
+    {
+      "activity_type": "content_review",
+      "model_name": "gemini-3.5-flash-lite",
+      "input_tokens": 1098,
+      "output_tokens": 126,
+      "latency_ms": 2493,
+      "is_estimated": false,
+      "total_tokens": 1224
+    },
+    {
+      "activity_type": "content_review",
+      "model_name": "gemini-3.5-flash-lite",
+      "input_tokens": 1049,
+      "output_tokens": 60,
+      "latency_ms": 1404,
+      "is_estimated": false,
+      "total_tokens": 1109
+    },
+    {
+      "activity_type": "assessment",
+      "model_name": "gemini-3.5-flash-lite",
+      "input_tokens": 213,
+      "output_tokens": 904,
+      "latency_ms": 3413,
+      "is_estimated": false,
+      "total_tokens": 1117
+    }
+  ]
+}

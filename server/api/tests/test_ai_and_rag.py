@@ -54,7 +54,7 @@ class LangChainGeminiAndRAGTests(TestCase):
             correct_answer_index=2,
             difficulty_hint='Beginner',
         )
-        self.assertEqual(q.options[3], "I don't know about this course")
+        self.assertEqual(q.options[3], "I'm not sure")
         self.assertEqual(q.options[q.correct_answer_index], 'OLS')
 
     def test_fail_closed_review_on_error(self):
