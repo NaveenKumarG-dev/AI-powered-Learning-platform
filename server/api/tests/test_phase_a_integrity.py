@@ -71,6 +71,14 @@ class PhaseAIntegrityTests(TestCase):
             study_method_preference='project_based',
             learning_style_override='videos',
         )
+        # Attach enrollment ownership to personalized modules/lessons (Phase E: IND-01)
+        self.mod1.enrollment = self.enrollment
+        self.mod1.save(update_fields=['enrollment'])
+        self.mod2.enrollment = self.enrollment
+        self.mod2.save(update_fields=['enrollment'])
+        for _les in (self.lesson1, self.lesson1b, self.lesson2):
+            _les.enrollment = self.enrollment
+            _les.save(update_fields=['enrollment'])
         PersonalizedSyllabus.objects.create(
             enrollment=self.enrollment,
             syllabus_data={
@@ -201,10 +209,24 @@ class PhaseAIntegrityTests(TestCase):
         self.assertFalse(skip_res.data['is_completed'])
         self.assertTrue(skip_res.data['skip_acknowledged'])
 
-        # Attempt 2: 4/5 (80%) passes mastery gate and keeps both attempts in DB
-        res2 = self.client.post('/api/assessment/topic/evaluate/', {
+        # Attempt 2: legitimate retry uses a fresh question set (IND-02 blocks replaying old questions!)
+        questions_retry = [
+            Question.objects.create(
+                course=self.course, enrollment=self.enrollment, module=self.mod1, lesson=self.lesson1,
+                question_type='topic_quiz', difficulty='intermediate',
+                question_text=f'Vector Retry Q{i}?', options=['A', 'B', 'C', 'D'], correct_answer_index=1,
+            )
+            for i in range(5)
+        ]
+        replay = self.client.post('/api/assessment/topic/evaluate/', {
             'enrollment_id': self.enrollment.id, 'module_id': 1, 'lesson_id': self.lesson1.id,
             'question_ids': qids, 'answers': ['B', 'B', 'B', 'B', 'A'],
+        }, format='json')
+        self.assertEqual(replay.status_code, 400)
+
+        res2 = self.client.post('/api/assessment/topic/evaluate/', {
+            'enrollment_id': self.enrollment.id, 'module_id': 1, 'lesson_id': self.lesson1.id,
+            'question_ids': [q.id for q in questions_retry], 'answers': ['B', 'B', 'B', 'B', 'A'],
         }, format='json')
         self.assertEqual(res2.status_code, 200)
         self.assertTrue(res2.data['evaluation']['passed'])
@@ -324,11 +346,11 @@ class PhaseAIntegrityTests(TestCase):
         self.assertEqual(idk.diagnosis_confidence, 'low')
         self.assertEqual(idk.knowledge_level, 'None')
 
-        # Contradiction: misses Beginner fundamentals, hits Advanced -> low confidence & capped!
+        # Contradiction: misses ALL Beginner fundamentals, hits Advanced -> low confidence & capped to Basic (Phase E: PQA-09)!
         contra = svc.evaluate_assessment(qs, [0, 0, 1, 1, 1, 1])
         self.assertTrue(contra.contradiction_detected)
         self.assertEqual(contra.diagnosis_confidence, 'low')
-        self.assertEqual(contra.knowledge_level, 'Intermediate')
+        self.assertEqual(contra.knowledge_level, 'Basic')
 
     # ── PQA-07 & PQA-13: Chunked Full-Text Review & Study Method Fix ────────
 
@@ -441,15 +463,25 @@ class PhaseAIntegrityTests(TestCase):
     # ── PQA-10: Study Heartbeat, Streak Days & Achievements ─────────────────
 
     def test_study_heartbeat_caps_delta_computes_streak_and_awards_achievements(self):
+        # Phase E (IND-07): First ping capped at 60s; rapid burst cannot inflate study time!
         hb = self.client.post('/api/progress/study-heartbeat/', {
             'enrollment_id': self.enrollment.id,
             'lesson_id': self.lesson1.id,
-            'seconds_delta': 9999,  # Must be capped to 300s!
+            'seconds_delta': 9999,
         }, format='json')
         self.assertEqual(hb.status_code, 200)
-        self.assertEqual(hb.data['duration_seconds'], 300)
-        self.assertEqual(hb.data['total_study_time_minutes'], 5)
+        self.assertEqual(hb.data['duration_seconds'], 60)
+        self.assertEqual(hb.data['total_study_time_minutes'], 1)
         self.assertGreaterEqual(hb.data['streak_days'], 1)
+
+        hb_spam = self.client.post('/api/progress/study-heartbeat/', {
+            'enrollment_id': self.enrollment.id,
+            'lesson_id': self.lesson1.id,
+            'seconds_delta': 300,
+        }, format='json')
+        self.assertEqual(hb_spam.status_code, 200)
+        self.assertEqual(hb_spam.data['duration_seconds'], 60)
+        self.assertEqual(hb_spam.data['total_study_time_minutes'], 1)
 
         # Backdate two consecutive prior UTC days to verify streak == 3
         now = timezone.now()

@@ -1,0 +1,83 @@
+{
+  "podcast_scripts": {
+    "quick_concept": {
+      "ok": true,
+      "review_status": "approved",
+      "episode_title": "Demystifying Bayes Theorem: The Secret to Updating Beliefs",
+      "chapter_count": 5,
+      "turn_count": 10,
+      "word_count": 302,
+      "chapter_titles": [
+        "Hook and Objective",
+        "Core Mental Model",
+        "Concrete Worked Example",
+        "Common Misconception",
+        "Key Takeaway"
+      ]
+    },
+    "detailed_discussion": {
+      "ok": true,
+      "review_status": "needs_review",
+      "episode_title": "Unlocking Bayes' Theorem: Beating the Base-Rate Fallacy",
+      "chapter_count": 5,
+      "turn_count": 16,
+      "word_count": 567,
+      "chapter_titles": [
+        "Hook and Learning Objective",
+        "Core Mental Model",
+        "Concrete Worked Example",
+        "Common Misconception",
+        "Key Takeaway and Reflection"
+      ]
+    },
+    "guided_revision": {
+      "ok": true,
+      "review_status": "approved",
+      "episode_title": "Demystifying Bayes Theorem and Avoiding the Base Rate Fallacy",
+      "chapter_count": 5,
+      "turn_count": 14,
+      "word_count": 472,
+      "chapter_titles": [
+        "Hook and Learning Objective",
+        "Core Mental Model",
+        "Concrete Worked Example",
+        "Common Misconception",
+        "Key Takeaway and Reflection"
+      ]
+    },
+    "misconception_focus": {
+      "ok": true,
+      "review_status": "approved",
+      "episode_title": "Unlocking Bayes Theorem: Escaping the Base-Rate Trap",
+      "chapter_count": 4,
+      "turn_count": 9,
+      "word_count": 369,
+      "chapter_titles": [
+        "Hook and The Common Trap",
+        "The Core Counterexample",
+        "Reconstructing the Mental Model",
+        "Verification and Reflection"
+      ]
+    }
+  },
+  "video_storyboard_check": {
+    "ok": true,
+    "scene_types": [
+      "title_intro",
+      "concept_definition",
+      "equation_derivation",
+      "math_plot",
+      "summary_takeaways"
+    ],
+    "semantic_validation": {
+      "passed": false,
+      "issues": [
+        "scene_3: Analogy mismatch between visual (['bowl', 'valley']) and narration (['hill'])."
+      ],
+      "warnings": [],
+      "notation_pairs": [
+        "J(w)"
+      ]
+    }
+  }
+}

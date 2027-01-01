@@ -15,10 +15,15 @@ describe('Phase C multimedia players', () => {
       writable: true,
       value: vi.fn(),
     });
-    vi.spyOn(api, 'get').mockResolvedValue({ data: new Blob(['mock']) } as any);
+    vi.spyOn(api, 'get').mockResolvedValue({ data: new Blob(['mock-vtt']) } as any);
+    vi.spyOn(api, 'post').mockImplementation((_url: string, body: any) =>
+      Promise.resolve({
+        data: { stream_url: `${body?.url || '/api/media/stream.mp4'}?uid=1&exp=9999999999&sig=mock_sig` },
+      } as any)
+    );
   });
 
-  it('renders AudioEpisodePlayer with authenticated blob fetch, synced transcript, chapters, and speed controls', async () => {
+  it('renders AudioEpisodePlayer with signed Range stream token, synced transcript, chapters, and speed controls', async () => {
     const { container } = render(
       <AudioEpisodePlayer
         audioUrl="/api/media/podcasts/ep1.mp3"
@@ -42,11 +47,13 @@ describe('Phase C multimedia players', () => {
     expect(screen.getByText('Let us examine base rates.')).toBeInTheDocument();
     expect(screen.getByText('gemini-3.8-flash-lite-tts')).toBeInTheDocument();
     await waitFor(() => {
-      expect(container.querySelector('audio')?.getAttribute('src')).toBe('blob:mock-media-url');
+      expect(container.querySelector('audio')?.getAttribute('src')).toBe(
+        '/api/media/podcasts/ep1.mp3?uid=1&exp=9999999999&sig=mock_sig'
+      );
     });
-    expect(api.get).toHaveBeenCalledWith(
-      '/api/media/podcasts/ep1.mp3',
-      expect.objectContaining({ baseURL: '', responseType: 'blob' })
+    expect(api.post).toHaveBeenCalledWith(
+      '/media/stream-token/',
+      { url: '/api/media/podcasts/ep1.mp3' }
     );
 
     fireEvent.click(screen.getByRole('button', { name: /Chapters \(1\)/i }));
@@ -71,7 +78,9 @@ describe('Phase C multimedia players', () => {
     expect(screen.getByText('Captions (CC)')).toBeInTheDocument();
     expect(screen.getByText('Loss Curve')).toBeInTheDocument();
     await waitFor(() => {
-      expect(container.querySelector('video')?.getAttribute('src')).toBe('blob:mock-media-url');
+      expect(container.querySelector('video')?.getAttribute('src')).toBe(
+        '/api/media/videos/v1.mp4?uid=1&exp=9999999999&sig=mock_sig'
+      );
       expect(container.querySelector('track[kind="captions"]')?.getAttribute('src')).toBe('blob:mock-media-url');
     });
     expect(screen.getByText(/Viewing does not auto-award mastery/i)).toBeInTheDocument();

@@ -1,0 +1,38 @@
+{
+  "checks": {
+    "title_updated": true,
+    "login_a11y_toggle": true,
+    "login_email_type": true,
+    "zero_reload_401s": true,
+    "needs_review_banner_visible": true,
+    "module2_initially_locked": true,
+    "study_guide_label_renamed": true,
+    "desktop_no_overflow": true,
+    "video_uses_signed_stream_no_jwt": true,
+    "video_http_206_observed": true,
+    "quiz_fail_blocks_mastery": true,
+    "quiz_replay_blocked_400": true,
+    "quiz_80_unlocks_module2": true,
+    "module2_unlocked_persisted_after_reload": true,
+    "bob_blocked_from_alice_lesson": true,
+    "bob_blocked_from_alice_syllabus": true,
+    "mobile_390_no_overflow": true,
+    "admin_filter_content_review": true,
+    "admin_filter_embedding_tts": true,
+    "module2_unlocked_after_logout_relogin": true
+  },
+  "console_errors": [
+    "Failed to load resource: the server responded with a status of 400 (Bad Request)",
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "reload_401s": [],
+  "failed_requests": [],
+  "fixtures": {
+    "course_id": 59,
+    "enr_a_id": 32,
+    "enr_b_id": 33,
+    "lesson1_a_id": 125
+  },
+  "video_src_redacted": "/api/media/phase_e_e2e/sample_range.mp4?uid=...&exp=...&sig=...",
+  "all_checks_passed": true
+}

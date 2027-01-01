@@ -1,8 +1,5 @@
 """Tests for LangChain + Gemini orchestration, server-authoritative grading, RAG, and AI safety."""
 
-import os
-import tempfile
-
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
@@ -16,7 +13,7 @@ from api.services.ai.eval import run_builtin_offline_eval
 from api.services.ai.rag import index_lesson_content, retrieve_relevant_chunks
 from api.services.ai.schemas import PreAssessmentQuestion
 from api.services.ai.workflows import review_candidate, run_validated_workflow
-from api.services.video_generator import VideoGeneratorService, _is_public_ip, safe_download_image
+from api.services.video_engine.renderer import build_scene_html
 from api.tests.fakes import FakeEmbeddings, FakeGeminiChatModel
 from api.tests.utils import create_course_tree, create_user
 
@@ -218,22 +215,38 @@ class LangChainGeminiAndRAGTests(TestCase):
         }, format='json')
         self.assertEqual(res.status_code, 429)
 
-    def test_video_html_escaping_and_ssrf_guard(self):
-        svc = VideoGeneratorService('11111111-1111-1111-1111-111111111111', user=self.user)
-        tmpl = svc.stage2_get_template('modern_dark')
-        html_out = svc.populate_template(
-            tmpl,
-            {'title': '<script>alert(1)</script>', 'sub_points': ['<img src=x onerror=alert(2)>']},
-            None,
+    def test_video_html_escaping_and_csp(self):
+        html_out = build_scene_html(
+            {
+                'scene_id': 's1',
+                'scene_type': 'concept_definition',
+                'chapter_title': 'Intro',
+                'title': '<script>alert(1)</script>',
+                'term': '<img src=x onerror=alert(2)>',
+                'formal_statement': 'Safe escaping check.',
+                'analogy': '',
+                'key_terms': ['<b>safe</b>'],
+                'narration_beats': [{'text': 'Introduces safe rendering.', 'reveal_step': 0}],
+            },
+            theme='editorial_warm',
+            scene_index=1,
+            total_scenes=1,
+            reveal_step=0,
+            course_topic='XSS Check',
         )
-        self.assertNotIn('<script>', html_out)
-        self.assertIn('&lt;script&gt;', html_out)
+        self.assertNotIn('<script>alert(1)</script>', html_out)
+        self.assertIn('&lt;script&gt;alert(1)&lt;/script&gt;', html_out)
+        self.assertNotIn('<img src=x', html_out)
         self.assertIn('Content-Security-Policy', html_out)
-        self.assertFalse(_is_public_ip('127.0.0.1'))
-        self.assertFalse(_is_public_ip('169.254.169.254'))
-        self.assertFalse(safe_download_image('http://127.0.0.1/secret.png', os.path.join(tempfile.gettempdir(), 'nope.png')))
 
     def test_topic_quiz_evaluate_cross_course_blocked(self):
+        from api.models import Module
+        own_mod = Module.objects.create(
+            course=self.course, enrollment=self.enrollment, title='Own Mod', order=1, is_generated=True,
+        )
+        self.lesson.module = own_mod
+        self.lesson.enrollment = self.enrollment
+        self.lesson.save(update_fields=['module', 'enrollment'])
         other_q = Question.objects.create(
             course=self.other_course,
             module=self.other_mod,

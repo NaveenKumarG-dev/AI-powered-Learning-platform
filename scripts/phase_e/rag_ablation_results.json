@@ -1,0 +1,154 @@
+{
+  "embedding_model": "gemini-embedding-001",
+  "min_similarity_setting": 0.15,
+  "corpus_size": 24,
+  "query_counts": {
+    "dev": 8,
+    "heldout": 16,
+    "unanswerable": 4
+  },
+  "heldout_min_top1_cosine": 0.8484,
+  "unanswerable_max_top1_cosine": 0.7417,
+  "ablation_results": [
+    {
+      "config": "dense_only",
+      "split": "dev",
+      "n_queries": 8,
+      "recall_at_1": 1.0,
+      "recall_at_3": 1.0,
+      "precision_at_3": 0.3333,
+      "mrr": 1.0,
+      "ndcg_at_3": 1.0,
+      "unanswerable_sim_abstain_rate": 0.0,
+      "unanswerable_max_cosine": 0.7417
+    },
+    {
+      "config": "dense_plus_dedup",
+      "split": "dev",
+      "n_queries": 8,
+      "recall_at_1": 1.0,
+      "recall_at_3": 1.0,
+      "precision_at_3": 0.3333,
+      "mrr": 1.0,
+      "ndcg_at_3": 1.0,
+      "unanswerable_sim_abstain_rate": 0.0,
+      "unanswerable_max_cosine": 0.7417
+    },
+    {
+      "config": "hybrid_lex_0.06",
+      "split": "dev",
+      "n_queries": 8,
+      "recall_at_1": 0.875,
+      "recall_at_3": 1.0,
+      "precision_at_3": 0.3333,
+      "mrr": 0.9375,
+      "ndcg_at_3": 0.9539,
+      "unanswerable_sim_abstain_rate": 0.0,
+      "unanswerable_max_cosine": 0.7417
+    },
+    {
+      "config": "hybrid_lex_0.12",
+      "split": "dev",
+      "n_queries": 8,
+      "recall_at_1": 0.875,
+      "recall_at_3": 1.0,
+      "precision_at_3": 0.3333,
+      "mrr": 0.9375,
+      "ndcg_at_3": 0.9539,
+      "unanswerable_sim_abstain_rate": 0.0,
+      "unanswerable_max_cosine": 0.7417
+    },
+    {
+      "config": "hybrid_lex_0.12_plus_boost_0.05",
+      "split": "dev",
+      "n_queries": 8,
+      "recall_at_1": 0.875,
+      "recall_at_3": 1.0,
+      "precision_at_3": 0.3333,
+      "mrr": 0.9375,
+      "ndcg_at_3": 0.9539,
+      "unanswerable_sim_abstain_rate": 0.0,
+      "unanswerable_max_cosine": 0.7417
+    },
+    {
+      "config": "dense_only",
+      "split": "heldout",
+      "n_queries": 16,
+      "recall_at_1": 1.0,
+      "recall_at_3": 1.0,
+      "precision_at_3": 0.3542,
+      "mrr": 1.0,
+      "ndcg_at_3": 0.9758,
+      "unanswerable_sim_abstain_rate": 0.0,
+      "unanswerable_max_cosine": 0.7417
+    },
+    {
+      "config": "dense_plus_dedup",
+      "split": "heldout",
+      "n_queries": 16,
+      "recall_at_1": 1.0,
+      "recall_at_3": 1.0,
+      "precision_at_3": 0.3542,
+      "mrr": 1.0,
+      "ndcg_at_3": 0.9758,
+      "unanswerable_sim_abstain_rate": 0.0,
+      "unanswerable_max_cosine": 0.7417
+    },
+    {
+      "config": "hybrid_lex_0.06",
+      "split": "heldout",
+      "n_queries": 16,
+      "recall_at_1": 1.0,
+      "recall_at_3": 1.0,
+      "precision_at_3": 0.3542,
+      "mrr": 1.0,
+      "ndcg_at_3": 0.9758,
+      "unanswerable_sim_abstain_rate": 0.0,
+      "unanswerable_max_cosine": 0.7417
+    },
+    {
+      "config": "hybrid_lex_0.12",
+      "split": "heldout",
+      "n_queries": 16,
+      "recall_at_1": 0.9375,
+      "recall_at_3": 1.0,
+      "precision_at_3": 0.375,
+      "mrr": 0.9688,
+      "ndcg_at_3": 0.9808,
+      "unanswerable_sim_abstain_rate": 0.0,
+      "unanswerable_max_cosine": 0.7417
+    },
+    {
+      "config": "hybrid_lex_0.12_plus_boost_0.05",
+      "split": "heldout",
+      "n_queries": 16,
+      "recall_at_1": 0.9375,
+      "recall_at_3": 1.0,
+      "precision_at_3": 0.3542,
+      "mrr": 0.9688,
+      "ndcg_at_3": 0.9617,
+      "unanswerable_sim_abstain_rate": 0.0,
+      "unanswerable_max_cosine": 0.7417
+    }
+  ],
+  "live_prompt_checks": {
+    "misleading_premise": {
+      "grounded_in_material": true,
+      "cited_chunk_numbers": [
+        1,
+        2
+      ],
+      "answer_preview": "Actually, SpCas9 does not cut DNA randomly. It requires a specific NGG protospacer adjacent motif (PAM) located downstream of the 20-nucleotide target sequence before it can unwind the DNA and introduce a double-strand break [1]. Once Cas9 makes this break, cells primarily repair it using error-prone non-homologous end",
+      "corrects_pam": true
+    },
+    "socratic_turn1": {
+      "grounded_in_material": true,
+      "cited_chunk_numbers": [
+        1
+      ],
+      "ends_with_question": true,
+      "mentions_answer_spoiler": false,
+      "answer_preview": "Bonferroni correction controls the Family-Wise Error Rate (FWER) at alpha by rejecting hypotheses only when p_i <= alpha / m, which sacrifices statistical power when m is large [1]. How do FWER and FDR differ in what they attempt to control, and how might that affect our ability to detect true effects?"
+    }
+  }
+}

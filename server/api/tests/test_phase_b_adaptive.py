@@ -426,12 +426,21 @@ class PhaseBAdaptiveLearningTests(TestCase):
         self.assertEqual(prof.status_code, 200)
         self.assertIn('summary', prof.data)
 
-        upd = self.client.put(f'/api/assessment/syllabus/{self.enrollment.id}/preferences/', {
+        # Phase E (PQA-13): Reversing core prerequisite sequence is rejected (400),
+        # while changing study_method succeeds and refreshes ai_system_prompt!
+        rev = self.client.put(f'/api/assessment/syllabus/{self.enrollment.id}/preferences/', {
             'study_method': 'theory_depth',
             'module_order': [1, 0],
         }, format='json')
+        self.assertEqual(rev.status_code, 400)
+
+        upd = self.client.put(f'/api/assessment/syllabus/{self.enrollment.id}/preferences/', {
+            'study_method': 'theory_depth',
+        }, format='json')
         self.assertEqual(upd.status_code, 200)
-        self.assertEqual(upd.data['syllabus']['modules'][0]['module_name'], 'M2')
+        self.assertTrue(upd.data['ai_system_prompt_updated'])
+        self.enrollment.refresh_from_db()
+        self.assertIn('deep theoretical foundations', self.enrollment.ai_system_prompt)
 
         bad = self.client.put(f'/api/assessment/syllabus/{self.enrollment.id}/preferences/', {
             'module_order': [0, 0],
