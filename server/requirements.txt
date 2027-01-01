@@ -1,6 +1,6 @@
 # Pinned runtime dependencies for AI-Powered Learning Platform (MySQL 8.x + LangChain + Google Gemini)
-Django==5.2.10
-djangorestframework==3.16.1
+Django==5.2.20
+djangorestframework==3.18.3
 django-cors-headers==4.9.0
 djangorestframework-simplejwt==5.5.1
 django-filter==25.2
@@ -13,9 +13,9 @@ celery==5.6.2
 redis==7.4.0
 
 # AI Orchestration (LangChain + Google Gemini)
-langchain==1.2.10
-langchain-core==1.4.0
-langchain-text-splitters==1.1.1
+langchain==1.7.1
+langchain-core==1.9.8
+langchain-text-splitters==1.2.0
 langchain-google-genai==4.2.1
 google-genai==1.66.0
 pydantic==2.12.5
@@ -23,6 +23,6 @@ numpy==2.4.4
 
 # Media generation & safe HTTP utilities
 edge-tts==7.2.8
-pillow==12.1.1
+pillow==13.0.0
 requests==2.33.1
 playwright==1.58.0
