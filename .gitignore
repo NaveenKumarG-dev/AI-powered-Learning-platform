@@ -214,7 +214,19 @@ final_video.mp4
 video_plan.json
 
 
-/docs
+/docs/*
+!/docs/REMEDIATION_REPORT.md
 /documentations
 .vercel
-.env*.local
+.env
+.env.*
+!.env.template
+!frontend/.env.template
+!server/.env.template
+frontend/dist/
+server/media/
+*.mp4
+*.mp3
+*.wav
+test_image.png
+.tmp/
