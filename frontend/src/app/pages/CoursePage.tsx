@@ -21,7 +21,7 @@ export default function CoursePage() {
   const navigate = useNavigate();
   const { enrollmentId } = useParams();
   const eId = enrollmentId || null;
-  const { syllabus, courseName, topicCompletion, quizResults } = useAppSelector(
+  const { syllabus, courseName, topicCompletion } = useAppSelector(
     (state) => state.syllabus
   );
   const [structureDialogOpen, setStructureDialogOpen] = useState(false);

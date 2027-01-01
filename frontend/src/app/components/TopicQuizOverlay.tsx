@@ -31,7 +31,7 @@ import { cn } from './ui/utils';
 interface TopicQuizOverlayProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  enrollmentId: number;
+  enrollmentId: string | number;
   moduleIndex: number;
   topicIndex: number;
   onComplete: () => void; // called when quiz is passed or user proceeds
@@ -200,7 +200,7 @@ export function TopicQuizOverlay({
             {quiz.questions.map((q, qIdx) => (
               <div key={qIdx} className="space-y-2">
                 <p className="text-sm font-medium text-gray-900">
-                  {qIdx + 1}. {q.question}
+                  {qIdx + 1}. {q.question || q.question_text}
                 </p>
                 <div className="space-y-1.5">
                   {q.options.map((option, oIdx) => (

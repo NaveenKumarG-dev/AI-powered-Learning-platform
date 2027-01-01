@@ -20,7 +20,6 @@ import {
 import { useAppDispatch, useAppSelector } from '../../store';
 import {
   generateTopicContent,
-  generateDynamicScript,
   toggleTopicCompletion,
   saveLessonCompletion,
   fetchResources,
@@ -30,10 +29,9 @@ import {
   createNote,
   selectTopicContentError,
   selectDynamicScript,
-  selectDynamicScriptError,
-  selectDynamicScriptLoading,
 } from '../../store/slices/syllabusSlice';
-import { codingAPI } from '../../services/api';
+import { codingAPI, getMediaUrl } from '../../services/api';
+import { MarkdownRenderer } from '../../components/MarkdownRenderer';
 import { Button } from '../components/ui/button';
 import {
   Breadcrumb,
@@ -47,8 +45,6 @@ import { Separator } from '../components/ui/separator';
 import { cn } from '../components/ui/utils';
 import { TopicQuizOverlay } from '../components/TopicQuizOverlay';
 import { CourseStructureDialog } from '../components/CourseStructureDialog';
-import ReactMarkdown from 'react-markdown';
-import rehypeHighlight from 'rehype-highlight';
 import Editor from '@monaco-editor/react';
 
 export default function TopicPage() {
@@ -88,12 +84,6 @@ export default function TopicPage() {
   );
   const dynamicScript = useAppSelector((state) =>
     selectDynamicScript(state, mIdx, tIdx)
-  );
-  const isDynamicScriptLoading = useAppSelector((state) =>
-    selectDynamicScriptLoading(state, mIdx, tIdx)
-  );
-  const dynamicScriptError = useAppSelector((state) =>
-    selectDynamicScriptError(state, mIdx, tIdx)
   );
 
   // Fetch resources when content is loaded
@@ -532,98 +522,7 @@ export default function TopicPage() {
     );
   }, [dispatch, eId, currentModule, currentTopic, mIdx, tIdx]);
 
-  // ─── Auto-generate content on first visit ─────────────────────────────────
-
-  useEffect(() => {
-    // Auto-generate content when the topic page loads if content doesn't exist
-    // Stop if there's an error to prevent infinite loops
-    if (!content && !isLoading && !error && currentTopic && eId && currentModule) {
-      console.log(`📚 Auto-generating content for: ${currentTopic.topic_name}`);
-      handleGenerate();
-    }
-  }, [content, isLoading, error, currentTopic, eId, currentModule, handleGenerate]);
-
-  useEffect(() => {
-    if (!dynamicScript && !isDynamicScriptLoading && !dynamicScriptError && currentTopic && eId && currentModule) {
-      dispatch(
-        generateDynamicScript({
-          enrollmentId: eId,
-          moduleId: mIdx + 1,
-          topicName: currentTopic.topic_name,
-          moduleIndex: mIdx,
-          topicIndex: tIdx,
-        })
-      );
-    }
-  }, [
-    dispatch,
-    dynamicScript,
-    isDynamicScriptLoading,
-    dynamicScriptError,
-    currentTopic,
-    eId,
-    currentModule,
-    mIdx,
-    tIdx,
-  ]);
-
-  // ─── Auto-generate video on page load (DISABLED) ──────────────────────────
-  // Video generation now only happens when user clicks "Generate Video" button
-
-  // useEffect(() => {
-  //   console.log('📹 Video auto-generation check:', {
-  //     hasCurrentTopic: !!currentTopic,
-  //     isVideoLoading,
-  //     videoTask,
-  //     hasContent: !!content,
-  //   });
-
-  //   // Don't generate if:
-  //   // - No topic info available
-  //   // - Video is already generating
-  //   // - Video task exists and is not failed
-  //   if (!currentTopic || isVideoLoading) {
-  //     console.log('⏭️ Skipping video generation:', {
-  //       noTopic: !currentTopic,
-  //       isLoading: isVideoLoading,
-  //     });
-  //     return;
-  //   }
-
-  //   const shouldGenerateVideo = 
-  //     !videoTask || // No video task exists yet
-  //     videoTask.status === 'failed'; // Or previous attempt failed
-
-  //   console.log('🎬 Should generate video?', shouldGenerateVideo);
-
-  //   if (shouldGenerateVideo) {
-  //     // Use topic description for video generation
-  //     // Video can be generated even without content
-  //     const videoSource = content?.content || currentTopic.description;
-
-  //     if (videoSource) {
-  //       console.log(`🎬 Auto-generating video for: ${currentTopic.topic_name}`);
-  //       dispatch(
-  //         generateVideo({
-  //           topicName: currentTopic.topic_name,
-  //           lessonId: content?.lessonId,
-  //           moduleIndex: mIdx,
-  //           topicIndex: tIdx,
-  //         })
-  //       );
-  //     } else {
-  //       console.log('❌ No video source (content or description)');
-  //     }
-  //   }
-  // }, [
-  //   currentTopic,
-  //   videoTask,
-  //   isVideoLoading,
-  //   content,
-  //   dispatch,
-  //   mIdx,
-  //   tIdx,
-  // ]);
+  // Content and dynamic script generation are strictly user-triggered (no automatic AI calls on page load).
 
   // ─── Toggle completion ─────────────────────────────────────────────────────
 
@@ -752,7 +651,7 @@ export default function TopicPage() {
         <h1 className="text-3xl font-semibold text-neutral-900 mb-1">
           {currentTopic.topic_name}
         </h1>
-        <p className="text-neutral-600 leading-relaxed">{currentTopic.description}</p>
+        <p className="text-neutral-600 leading-relaxed">{currentTopic.short_description || currentTopic.description}</p>
       </div>
 
       {/* Content Area — switches between text, video, audio, notes based on activeView */}
@@ -1013,32 +912,10 @@ export default function TopicPage() {
                       </p>
                       <p className="text-sm text-gray-800 font-medium mb-2">{block.prompt}</p>
                       {block.type === 'text' && (
-                        <div className="prose prose-gray max-w-none text-sm markdown-content">
-                          <ReactMarkdown
-                            rehypePlugins={[[rehypeHighlight, { detect: true, ignoreMissing: true }]]}
-                            components={{
-                              h1: ({ ...props }) => <h1 className="text-2xl font-bold text-neutral-900 mt-6 mb-3" {...props} />,
-                              h2: ({ ...props }) => <h2 className="text-xl font-bold text-neutral-900 mt-5 mb-2" {...props} />,
-                              h3: ({ ...props }) => <h3 className="text-lg font-semibold text-neutral-900 mt-4 mb-2" {...props} />,
-                              p: ({ ...props }) => <p className="text-gray-700 leading-relaxed mb-3" {...props} />,
-                              code: ({ className, ...props }) => {
-                                const isInline = !(className?.includes('language-') || className?.includes('hljs'));
-                                if (isInline) {
-                                  return <code className="markdown-inline-code" {...props} />;
-                                }
-                                return <code className={cn(className, 'markdown-code')} {...props} />;
-                              },
-                              pre: ({ ...props }) => (
-                                <pre className="markdown-pre not-prose" {...props} />
-                              ),
-                              ul: ({ ...props }) => <ul className="list-disc ml-6 mb-3 space-y-1 text-gray-700" {...props} />,
-                              ol: ({ ...props }) => <ol className="list-decimal ml-6 mb-3 space-y-1 text-gray-700" {...props} />,
-                              blockquote: ({ ...props }) => <blockquote className="border-l-4 border-neutral-200 pl-4 italic my-3 text-neutral-600" {...props} />,
-                            }}
-                          >
-                            {block.payload?.markdown || block.payload?.content || ''}
-                          </ReactMarkdown>
-                        </div>
+                        <MarkdownRenderer
+                          content={block.payload?.markdown || block.payload?.content || ''}
+                          className="text-sm"
+                        />
                       )}
                       {block.type === 'quiz' && Array.isArray(block.payload?.questions) && (
                         <div className="space-y-2">
@@ -1265,7 +1142,7 @@ export default function TopicPage() {
                   controls
                   autoPlay
                   className="w-full rounded-xl shadow-lg"
-                  src={activeResource.file_url || activeResource.file}
+                  src={getMediaUrl(activeResource.file_url || activeResource.file) || undefined}
                 >
                   Your browser does not support video playback.
                 </video>
@@ -1297,7 +1174,7 @@ export default function TopicPage() {
                     controls
                     autoPlay
                     className="w-full max-w-lg mx-auto"
-                    src={activeResource.file_url || activeResource.file}
+                    src={getMediaUrl(activeResource.file_url || activeResource.file) || undefined}
                   >
                     Your browser does not support the audio element.
                   </audio>
@@ -1315,62 +1192,12 @@ export default function TopicPage() {
                   <FileText className="w-5 h-5 text-neutral-700" />
                   {activeResource.title}
                 </h2>
-                <div className="prose prose-gray max-w-none markdown-content">
-                  <ReactMarkdown
-                    rehypePlugins={[[rehypeHighlight, { detect: true, ignoreMissing: true }]]}
-                    components={{
-                      h1: ({ ...props }) => <h1 className="text-2xl font-bold text-neutral-900 mt-8 mb-4" {...props} />,
-                      h2: ({ ...props }) => <h2 className="text-xl font-bold text-neutral-900 mt-8 mb-3" {...props} />,
-                      h3: ({ ...props }) => <h3 className="text-lg font-semibold text-neutral-900 mt-6 mb-2" {...props} />,
-                      p: ({ ...props }) => <p className="text-gray-700 leading-relaxed mb-4" {...props} />,
-                      code: ({ className, ...props }) => {
-                        const isInline = !(className?.includes('language-') || className?.includes('hljs'));
-                        if (isInline) {
-                          return <code className="markdown-inline-code" {...props} />;
-                        }
-                        return <code className={cn(className, 'markdown-code')} {...props} />;
-                      },
-                      pre: ({ ...props }) => (
-                        <pre className="markdown-pre not-prose" {...props} />
-                      ),
-                      ul: ({ ...props }) => <ul className="list-disc ml-6 mb-4 space-y-2 text-gray-700" {...props} />,
-                      ol: ({ ...props }) => <ol className="list-decimal ml-6 mb-4 space-y-2 text-gray-700" {...props} />,
-                      blockquote: ({ ...props }) => <blockquote className="border-l-4 border-neutral-200 pl-4 italic my-4 text-neutral-600" {...props} />,
-                    }}
-                  >
-                    {activeResource.content_text || ''}
-                  </ReactMarkdown>
-                </div>
+                <MarkdownRenderer content={activeResource.content_text || ''} />
               </div>
             ) : (
               /* ── Default: text reading view ────────────────────────── */
               <div className="p-8">
-                <div className="prose prose-gray max-w-none markdown-content">
-                  <ReactMarkdown
-                    rehypePlugins={[[rehypeHighlight, { detect: true, ignoreMissing: true }]]}
-                    components={{
-                      h1: ({ ...props }) => <h1 className="text-2xl font-bold text-neutral-900 mt-8 mb-4" {...props} />,
-                      h2: ({ ...props }) => <h2 className="text-xl font-bold text-neutral-900 mt-8 mb-3" {...props} />,
-                      h3: ({ ...props }) => <h3 className="text-lg font-semibold text-neutral-900 mt-6 mb-2" {...props} />,
-                      p: ({ ...props }) => <p className="text-gray-700 leading-relaxed mb-4" {...props} />,
-                      code: ({ className, ...props }) => {
-                        const isInline = !(className?.includes('language-') || className?.includes('hljs'));
-                        if (isInline) {
-                          return <code className="markdown-inline-code" {...props} />;
-                        }
-                        return <code className={cn(className, 'markdown-code')} {...props} />;
-                      },
-                      pre: ({ ...props }) => (
-                        <pre className="markdown-pre not-prose" {...props} />
-                      ),
-                      ul: ({ ...props }) => <ul className="list-disc ml-6 mb-4 space-y-2 text-gray-700" {...props} />,
-                      ol: ({ ...props }) => <ol className="list-decimal ml-6 mb-4 space-y-2 text-gray-700" {...props} />,
-                      blockquote: ({ ...props }) => <blockquote className="border-l-4 border-neutral-200 pl-4 italic my-4 text-neutral-600" {...props} />,
-                    }}
-                  >
-                    {content.content}
-                  </ReactMarkdown>
-                </div>
+                <MarkdownRenderer content={content.content} />
               </div>
             )}
           </>

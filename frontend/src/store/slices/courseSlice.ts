@@ -1,5 +1,5 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
-import { courseAPI, moduleAPI, enrollmentAPI, dashboardAPI } from '../../services/api';
+import { courseAPI, enrollmentAPI, dashboardAPI } from '../../services/api';
 import { Course, Module, Enrollment, DashboardData } from '../../types/api';
 
 interface CourseState {

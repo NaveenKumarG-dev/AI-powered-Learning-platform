@@ -142,7 +142,6 @@ export default function CourseDetailsPage() {
   };
 
   const handleEnrollmentComplete = (enrollmentId: string | number) => {
-    console.log('Enrollment created:', enrollmentId);
     navigate(`/course/${enrollmentId}`);
   };
 
@@ -431,8 +430,8 @@ export default function CourseDetailsPage() {
           </DialogHeader>
           <div className="py-4">
             <p className="text-sm text-neutral-600 mb-3">
-              <strong>Note:</strong> You'll still take the pre-assessment, but the system will
-              consider this curriculum structure when generating your personalized syllabus.
+              <strong>Note:</strong> Direct curriculum cloning is not yet supported by the backend API.
+              Continuing will open the diagnostic pre-assessment so a fresh personalized syllabus is generated for your level.
             </p>
             {curriculumToCopy && (
               <div className="bg-neutral-100 border border-neutral-300 rounded-lg p-4">

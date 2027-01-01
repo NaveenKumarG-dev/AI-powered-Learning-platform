@@ -1,7 +1,9 @@
 import { createBrowserRouter, Navigate } from 'react-router';
+import { ProtectedRoute } from './components/ProtectedRoute';
 import LoginPage from './pages/LoginPage';
 import SignUpPage from './pages/SignUpPage';
 import ForgotPasswordPage from './pages/ForgotPasswordPage';
+import ResetPasswordPage from './pages/ResetPasswordPage';
 import DashboardPage from './pages/DashboardPage';
 import CourseEntryPage from './pages/CourseEntryPage';
 import ProgressPage from './pages/ProgressPage';
@@ -21,99 +23,37 @@ import CourseDetailsPage from './pages/CourseDetailsPage';
 import { CourseLayout } from './components/CourseLayout';
 import AdminDashboardPage from './pages/AdminDashboardPage';
 
-// Note: Protected routes are handled by checking localStorage in each component
-// Alternatively, use a layout wrapper with auth checking
+const guard = (node: React.ReactNode, requireStaff = false) => (
+  <ProtectedRoute requireStaff={requireStaff}>{node}</ProtectedRoute>
+);
 
 export const router = createBrowserRouter([
-  {
-    path: '/',
-    element: <Navigate to="/login" replace />,
-  },
-  {
-    path: '/login',
-    Component: LoginPage,
-  },
-  {
-    path: '/signup',
-    Component: SignUpPage,
-  },
-  {
-    path: '/forgot-password',
-    Component: ForgotPasswordPage,
-  },
-  {
-    path: '/admin-dashboard',
-    Component: AdminDashboardPage,
-  },
-  {
-    path: '/dashboard',
-    Component: DashboardPage,
-  },
-  {
-    path: '/courses/popular',
-    Component: PopularCoursesPage,
-  },
-  {
-    path: '/courses/:courseId',
-    Component: CourseDetailsPage,
-  },
-  {
-    path: '/my-courses',
-    Component: MyCoursesPage,
-  },
-  {
-    path: '/course-entry',
-    Component: CourseEntryPage,
-  },
-  {
-    path: '/progress',
-    Component: ProgressPage,
-  },
-  {
-    path: '/modules',
-    Component: ModulesPage,
-  },
-  {
-    path: '/settings',
-    Component: SettingsPage,
-  },
-  {
-    path: '/learning-preference',
-    Component: LearningPreferencePage,
-  },
-  {
-    path: '/assessment',
-    Component: AssessmentPage,
-  },
-  {
-    path: '/learning-path',
-    Component: LearningPathPage,
-  },
-  {
-    path: '/final-quiz',
-    Component: FinalQuizPage,
-  },
-  {
-    path: '/podcast',
-    Component: PodcastPage,
-  },
-  // ─── Coursera + NotebookLM style course viewer ─────────────────────────────
+  { path: '/', element: <Navigate to="/login" replace /> },
+  { path: '/login', Component: LoginPage },
+  { path: '/signup', Component: SignUpPage },
+  { path: '/forgot-password', Component: ForgotPasswordPage },
+  { path: '/reset-password', Component: ResetPasswordPage },
+  { path: '/admin-dashboard', element: guard(<AdminDashboardPage />, true) },
+  { path: '/dashboard', element: guard(<DashboardPage />) },
+  { path: '/courses/popular', element: guard(<PopularCoursesPage />) },
+  { path: '/courses/:courseId', element: guard(<CourseDetailsPage />) },
+  { path: '/my-courses', element: guard(<MyCoursesPage />) },
+  { path: '/course-entry', element: guard(<CourseEntryPage />) },
+  { path: '/progress', element: guard(<ProgressPage />) },
+  { path: '/modules', element: guard(<ModulesPage />) },
+  { path: '/settings', element: guard(<SettingsPage />) },
+  { path: '/learning-preference', element: guard(<LearningPreferencePage />) },
+  { path: '/assessment', element: guard(<AssessmentPage />) },
+  { path: '/learning-path', element: guard(<LearningPathPage />) },
+  { path: '/final-quiz', element: guard(<FinalQuizPage />) },
+  { path: '/podcast', element: guard(<PodcastPage />) },
   {
     path: '/course/:enrollmentId',
-    Component: CourseLayout,
+    element: guard(<CourseLayout />),
     children: [
-      {
-        index: true,
-        Component: CoursePage,
-      },
-      {
-        path: 'module/:moduleIndex/topic/:topicIndex',
-        Component: TopicPage,
-      },
-      {
-        path: 'module/:moduleIndex/topic/:topicIndex/coding/:problemId',
-        Component: CodingAssessmentPage,
-      },
+      { index: true, Component: CoursePage },
+      { path: 'module/:moduleIndex/topic/:topicIndex', Component: TopicPage },
+      { path: 'module/:moduleIndex/topic/:topicIndex/coding/:problemId', Component: CodingAssessmentPage },
     ],
   },
 ]);

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { podcastAPI } from '../../../services/api';
+import { podcastAPI, getMediaUrl } from '../../../services/api';
 import { Loader2, Headphones, ChevronRight, Download, Play } from 'lucide-react';
 import { Button } from './button';
 import {
@@ -20,8 +20,8 @@ interface PodcastDialogProps {
   onOpenChange: (open: boolean) => void;
   content: string;
   topicName: string;
-  lessonId?: number;
-  enrollmentId?: number;
+  lessonId?: string | number;
+  enrollmentId?: string | number;
   onPodcastGenerated?: (data: { audioUrl: string; personas: PersonaOption; scenario: string; generatedAt: string }) => void;
   onComplete?: () => void; // Callback to refresh resources
 }
@@ -226,12 +226,7 @@ export function PodcastDialog({
     onOpenChange(false);
   };
 
-  const getAudioUrl = () => {
-    if (!audioUrl) return '';
-    return audioUrl.startsWith('http')
-      ? audioUrl
-      : `${import.meta.env.VITE_API_URL?.replace('/api', '') || 'http://localhost:8000'}${audioUrl}`;
-  };
+  const getAudioUrl = () => getMediaUrl(audioUrl);
 
   return (
     <Dialog open={open} onOpenChange={handleClose}>

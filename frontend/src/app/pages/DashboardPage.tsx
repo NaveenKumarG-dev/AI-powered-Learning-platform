@@ -119,7 +119,7 @@ export default function DashboardPage() {
                       <div className="flex-1">
                         <p className="text-neutral-900 font-medium">{activity.title || activity.description}</p>
                         <p className="text-sm text-neutral-500">
-                          {new Date(activity.created_at ?? activity.timestamp).toLocaleString()}
+                          {new Date(activity.created_at).toLocaleString()}
                         </p>
                       </div>
                     </div>

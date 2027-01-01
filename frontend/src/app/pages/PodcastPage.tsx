@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { podcastAPI } from '../../services/api';
+import { podcastAPI, getMediaUrl } from '../../services/api';
 
 interface PersonaOption {
   person1: string;
@@ -329,7 +329,7 @@ const PodcastPage: React.FC = () => {
                 <audio
                   controls
                   className="w-full"
-                  src={`http://localhost:8000${audioUrl}`}
+                  src={getMediaUrl(audioUrl)}
                 >
                   Your browser does not support the audio element.
                 </audio>
@@ -343,7 +343,7 @@ const PodcastPage: React.FC = () => {
                 Create Another Podcast
               </button>
               <a
-                href={`http://localhost:8000${audioUrl}`}
+                href={getMediaUrl(audioUrl)}
                 download
                 className="flex-1 px-6 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-neutral-50 text-center"
               >

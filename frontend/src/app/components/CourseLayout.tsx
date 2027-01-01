@@ -13,6 +13,7 @@ export function CourseLayout() {
   const { enrollmentId } = useParams();
   const eId = enrollmentId || null;
 
+  const { isAuthenticated } = useAppSelector((state) => state.auth);
   const { syllabus, loading, error, enrollmentId: storedEId } = useAppSelector(
     (state) => state.syllabus
   );
@@ -21,24 +22,22 @@ export function CourseLayout() {
   const [rightCollapsed, setRightCollapsed] = useState(false);
   const isCodingAssessmentPage = location.pathname.includes('/coding/');
 
-  // Fetch syllabus if not already loaded for this enrollment
   useEffect(() => {
-    if (eId && (!syllabus || storedEId !== eId)) {
-      dispatch(fetchSyllabus(eId)).then(() => {
-        // After syllabus is loaded, fetch lesson progress and quiz attempts
-        dispatch(fetchLessonProgress(eId));
-        dispatch(fetchQuizAttempts(eId));
+    if (eId && isAuthenticated && (!syllabus || String(storedEId) !== String(eId))) {
+      dispatch(fetchSyllabus(eId)).then((action) => {
+        if (fetchSyllabus.fulfilled.match(action)) {
+          dispatch(fetchLessonProgress(eId));
+          dispatch(fetchQuizAttempts(eId));
+        }
       });
     }
-  }, [eId, syllabus, storedEId, dispatch]);
+  }, [eId, isAuthenticated, syllabus, storedEId, dispatch]);
 
-  // Auth check
   useEffect(() => {
-    const token = localStorage.getItem('access_token');
-    if (!token) {
-      navigate('/login');
+    if (!isAuthenticated) {
+      navigate('/login', { replace: true });
     }
-  }, [navigate]);
+  }, [isAuthenticated, navigate]);
 
   if (loading) {
     return (

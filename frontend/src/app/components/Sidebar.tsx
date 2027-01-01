@@ -17,7 +17,7 @@ export function Sidebar() {
   ];
 
   // Check if user is staff/admin – backend returns is_staff on the user object
-  const isStaff = (user as any)?.is_staff === true;
+  const isStaff = user?.is_staff === true;
 
   const onLogout = async () => {
     await handleLogout();

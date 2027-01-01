@@ -134,17 +134,6 @@ export default function SignUpPage() {
 
   const errorMessages = getErrorMessages();
 
-  useEffect(() => {
-    if (error) {
-      // eslint-disable-next-line no-console
-      console.debug('[SignupPage] auth error in store:', error);
-    }
-    if (localError) {
-      // eslint-disable-next-line no-console
-      console.debug('[SignupPage] localError:', localError);
-    }
-  }, [error, localError]);
-
   return (
     <div className="min-h-screen bg-[#f7f5f1] flex items-center justify-center p-4">
       <div className="w-full max-w-md">

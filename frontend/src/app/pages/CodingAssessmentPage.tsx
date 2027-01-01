@@ -17,6 +17,7 @@ export default function CodingAssessmentPage() {
   const [problem, setProblem] = useState<CodingProblem | null>(null);
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [sandboxDisabled, setSandboxDisabled] = useState(false);
   const [submission, setSubmission] = useState<CodeSubmission | null>(null);
 
   const summarizeError = (raw: string): string => {
@@ -78,6 +79,7 @@ export default function CodingAssessmentPage() {
 
     setSubmitting(true);
     setError(null);
+    setSandboxDisabled(false);
     try {
       const result = await codingAPI.submitCode({
         enrollment_id: eId,
@@ -87,7 +89,15 @@ export default function CodingAssessmentPage() {
       });
       setSubmission(result.submission);
     } catch (err: any) {
-      setError(err?.response?.data?.error || err?.message || 'Failed to run code');
+      if (err?.response?.status === 503) {
+        setSandboxDisabled(true);
+        setError(
+          err?.response?.data?.error ||
+            'Code execution is disabled because the isolated Docker sandbox is not enabled in this environment.'
+        );
+      } else {
+        setError(err?.response?.data?.error || err?.message || 'Failed to run code');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -106,8 +116,13 @@ export default function CodingAssessmentPage() {
             <ArrowLeft className="w-4 h-4" />
             Back to Topic
           </Button>
-          <div className="text-xs text-neutral-500">
-            Model: <span className="font-medium">qwen2.5-coder:7b</span>
+          <div className="text-xs text-neutral-500 flex items-center gap-2">
+            <span>Model: <span className="font-medium">{problem?.generation_model || 'gemini'}</span></span>
+            {problem?.is_verified && (
+              <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                Verified
+              </span>
+            )}
           </div>
         </div>
 
@@ -220,7 +235,16 @@ export default function CodingAssessmentPage() {
               </Button>
 
               {error && (
-                <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>
+                <div
+                  className={
+                    sandboxDisabled
+                      ? 'rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 flex items-start gap-2'
+                      : 'rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700'
+                  }
+                >
+                  {sandboxDisabled && <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />}
+                  <span>{error}</span>
+                </div>
               )}
 
               {submission && (

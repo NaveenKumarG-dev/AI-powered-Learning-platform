@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { Sidebar } from '../components/Sidebar';
 import AssessmentDialog from '../components/AssessmentDialog';
@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { useAppSelector } from '../../store';
 import { courseAPI, coursePlanningAPI } from '../../services/api';
-import { Course, CoursePlanningTask } from '../../types/api';
+import { Course } from '../../types/api';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '../components/ui/card';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
@@ -68,7 +68,6 @@ export default function PopularCoursesPage() {
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [dialogOpen, setDialogOpen] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [planningTaskId, setPlanningTaskId] = useState<string | null>(null);
   const [planningStatus, setPlanningStatus] = useState<string>('');
 
   // Assessment dialog state
@@ -94,6 +93,17 @@ export default function PopularCoursesPage() {
     estimated_duration: 60,
     thumbnail: '',
   });
+
+  const pollIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (pollIntervalRef.current) {
+        clearInterval(pollIntervalRef.current);
+        pollIntervalRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     fetchCourses();
@@ -146,19 +156,22 @@ export default function PopularCoursesPage() {
         thumbnail: formData.thumbnail,
       });
 
-      setPlanningTaskId(planningTask.id);
-
+      if (pollIntervalRef.current) {
+        clearInterval(pollIntervalRef.current);
+      }
       // Poll for task completion
-      const pollInterval = setInterval(async () => {
+      pollIntervalRef.current = setInterval(async () => {
         try {
           const status = await coursePlanningAPI.getStatus(planningTask.id);
           setPlanningStatus(status.progress_message || 'Processing...');
 
           if (status.status === 'completed') {
-            clearInterval(pollInterval);
+            if (pollIntervalRef.current) {
+              clearInterval(pollIntervalRef.current);
+              pollIntervalRef.current = null;
+            }
             setCreating(false);
             setPlanningStatus('');
-            setPlanningTaskId(null);
 
             // Show success message
             const coursesCreated = status.created_courses?.length || 0;
@@ -179,18 +192,21 @@ export default function PopularCoursesPage() {
             });
             fetchCourses();
           } else if (status.status === 'failed') {
-            clearInterval(pollInterval);
+            if (pollIntervalRef.current) {
+              clearInterval(pollIntervalRef.current);
+              pollIntervalRef.current = null;
+            }
             setCreating(false);
             setPlanningStatus('');
-            setPlanningTaskId(null);
             alert('Failed to create course: ' + (status.error_message || 'Unknown error'));
           }
-        } catch (err: any) {
-          clearInterval(pollInterval);
+        } catch {
+          if (pollIntervalRef.current) {
+            clearInterval(pollIntervalRef.current);
+            pollIntervalRef.current = null;
+          }
           setCreating(false);
           setPlanningStatus('');
-          setPlanningTaskId(null);
-          console.error('Error checking task status:', err);
           alert('Failed to check course planning status');
         }
       }, 2000); // Poll every 2 seconds
@@ -198,8 +214,6 @@ export default function PopularCoursesPage() {
     } catch (err: any) {
       setCreating(false);
       setPlanningStatus('');
-      setPlanningTaskId(null);
-      console.error('Error creating course:', err);
       alert('Failed to create course: ' + (err.message || 'Unknown error'));
     }
   };
@@ -221,8 +235,6 @@ export default function PopularCoursesPage() {
   };
 
   const handleEnrollmentComplete = (enrollmentId: number) => {
-    console.log('Enrollment created:', enrollmentId);
-    // Navigate to the personalized course viewer
     navigate(`/course/${enrollmentId}`);
   };
 

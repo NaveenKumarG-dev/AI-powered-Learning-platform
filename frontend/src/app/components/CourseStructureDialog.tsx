@@ -25,7 +25,7 @@ interface CourseStructureDialogProps {
   onOpenChange: (open: boolean) => void;
   syllabus: Syllabus;
   courseName: string;
-  enrollmentId: number;
+  enrollmentId: string | number;
   topicCompletion: Record<string, boolean>;
   onNavigateToTopic?: (moduleIndex: number, topicIndex: number) => void;
 }

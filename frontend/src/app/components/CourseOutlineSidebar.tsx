@@ -42,7 +42,6 @@ export function CourseOutlineSidebar({
     courseName,
     topicCompletion,
     generatedContent,
-    quizResults,
   } = useAppSelector((state) => state.syllabus);
 
   const isTopicComplete = useCallback(

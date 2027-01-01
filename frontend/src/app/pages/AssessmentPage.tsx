@@ -107,13 +107,6 @@ export default function AssessmentPage() {
     }
   };
 
-  // Group questions by difficulty
-  const questionsByDifficulty = questions.reduce((acc, q, idx) => {
-    if (!acc[q.difficulty]) acc[q.difficulty] = [];
-    acc[q.difficulty].push(idx);
-    return acc;
-  }, {} as Record<Difficulty, number[]>);
-
   return (
     <div className="app-shell">
       <Sidebar />

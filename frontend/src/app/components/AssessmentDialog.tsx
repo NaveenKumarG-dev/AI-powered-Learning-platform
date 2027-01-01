@@ -35,6 +35,7 @@ export default function AssessmentDialog({
   const [step, setStep] = useState<AssessmentStep>('loading');
   const [studyMethod, setStudyMethod] = useState<StudyMethod>('real_world');
   const [customStudyMethod, setCustomStudyMethod] = useState<string>('');
+  const [sessionId, setSessionId] = useState<string | null>(null);
   const [questions, setQuestions] = useState<AssessmentQuestion[]>([]);
   const [answers, setAnswers] = useState<{ [key: number]: number }>({});  // Changed to store indices
   const [evaluation, setEvaluation] = useState<any>(null);
@@ -43,33 +44,27 @@ export default function AssessmentDialog({
 
   // Load initial assessment when dialog opens
   const loadAssessment = async () => {
-    console.log('🔵 loadAssessment() called');
-    console.log('🔵 courseId:', courseId, 'courseName:', courseName);
     try {
       setStep('loading');
       setError(null);
-      console.log('🔵 About to call assessmentAPI.generateInitialAssessment...');
       const response = await assessmentAPI.generateInitialAssessment({
         course_id: courseId,
         course_name: courseName,
       });
-      console.log('🔵 Assessment API response:', response);
 
-      // Validate questions have options
       const validatedQuestions = (response.questions || []).map(q => ({
         ...q,
         options: Array.isArray(q.options) ? q.options : []
       }));
 
-      if (validatedQuestions.length === 0) {
+      if (validatedQuestions.length === 0 || !response.session_id) {
         throw new Error('No valid questions received from API');
       }
 
+      setSessionId(response.session_id);
       setQuestions(validatedQuestions);
-      setStep('study-method');  // First show study method selection
+      setStep('study-method');
     } catch (err: any) {
-      console.error('🔴 Error loading assessment:', err);
-      console.error('🔴 Error details:', err.response?.data);
       const backendMessage = err.response?.data?.message;
       const backendError = err.response?.data?.error;
       setError(backendMessage || backendError || 'Failed to load assessment');
@@ -77,18 +72,14 @@ export default function AssessmentDialog({
     }
   };
 
-  // Automatically load assessment when dialog opens
   useEffect(() => {
-    console.log('🟡 useEffect triggered - open prop changed to:', open);
     if (open) {
-      console.log('🟡 Dialog is open, loading assessment...');
       loadAssessment();
     } else {
-      // Dialog is closing - reset state
-      console.log('🟡 Dialog is closing, resetting state...');
       setStep('loading');
       setStudyMethod('real_world');
       setCustomStudyMethod('');
+      setSessionId(null);
       setQuestions([]);
       setAnswers({});
       setEvaluation(null);
@@ -97,9 +88,7 @@ export default function AssessmentDialog({
     }
   }, [open]);
 
-  // Handle dialog open state
   const handleOpenChange = (newOpen: boolean) => {
-    console.log('🟢 handleOpenChange called with:', newOpen);
     onOpenChange(newOpen);
   };
 
@@ -112,13 +101,13 @@ export default function AssessmentDialog({
       setStep('submitting');
       setError(null);
 
-      // Convert answers object to array of indices
-      const answersArray = questions.map((_, index) => answers[index] ?? 3);  // Default to "I don't know" if not answered
+      if (!sessionId) {
+        throw new Error('Assessment session missing. Please retry.');
+      }
+      const answersArray = questions.map((_, index) => answers[index] ?? 3);
 
       const response = await assessmentAPI.evaluateAssessment({
-        course_id: courseId,
-        course_name: courseName,
-        questions: questions,
+        session_id: sessionId,
         answers: answersArray,
         study_method: studyMethod,
         custom_study_method: studyMethod === 'custom' ? customStudyMethod : '',
@@ -469,7 +458,9 @@ export default function AssessmentDialog({
                               <div className="flex-1 min-w-0">
                                 <p className="font-black text-xl text-gray-900 truncate">{mod.module_name}</p>
                                 <div className="flex gap-4 mt-2">
-                                  <span className="text-sm font-bold text-blue-600 bg-blue-50 px-3 py-1 rounded-lg">{mod.estimated_hours} Hours</span>
+                                  <span className="text-sm font-bold text-blue-600 bg-blue-50 px-3 py-1 rounded-lg">
+                                    {((mod.topics?.reduce((acc: number, t: any) => acc + (t.estimated_duration_minutes || 0), 0) || mod.estimated_duration_minutes || 0) / 60).toFixed(1)} Hours
+                                  </span>
                                   <span className="text-sm font-bold text-gray-400 bg-gray-100 px-3 py-1 rounded-lg">{mod.topics?.length || 0} Key Topics</span>
                                 </div>
                               </div>

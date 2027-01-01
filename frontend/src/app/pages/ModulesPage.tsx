@@ -40,7 +40,7 @@ export default function ModulesPage() {
   const loading = courseLoading || progressLoading;
 
   // Determine module status from progress data
-  const getModuleStatus = (moduleId: string | number): 'completed' | 'in_progress' | 'not_started' => {
+  const getModuleStatus = (moduleId: string | number): 'completed' | 'locked' | 'in_progress' | 'not_started' => {
     const progress = moduleProgress.find(
       (p) => String(p.module?.id) === String(moduleId) || String((p as any).module) === String(moduleId)
     );
@@ -51,7 +51,7 @@ export default function ModulesPage() {
     const progress = moduleProgress.find(
       (p) => String(p.module?.id) === String(moduleId) || String((p as any).module) === String(moduleId)
     );
-    return progress?.progress_percentage || 0;
+    return progress?.progress_percent || 0;
   };
 
   // Get modules from the selected enrollment's course
@@ -210,7 +210,7 @@ export default function ModulesPage() {
                                 {module.lessons_count || module.lessons?.length || 0} lessons
                               </span>
                               <span>•</span>
-                              <span>{module.estimated_duration} min</span>
+                              <span>{module.estimated_duration_minutes} min</span>
                             </div>
                           </div>
 

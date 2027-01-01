@@ -1,14 +1,14 @@
-import { useEffect, useState, useMemo } from 'react';
+import { Fragment, useEffect, useState, useMemo } from 'react';
 import { useNavigate } from 'react-router';
 import { useAppSelector } from '../../store';
+import { adminAPI } from '../../services/api';
 import {
-  Zap, Users, Activity, TrendingUp, Filter, RefreshCw,
+  Zap, Users, Activity, TrendingUp, RefreshCw,
   ArrowUp, ArrowDown, ChevronDown, ChevronUp, Shield,
   MessageSquare, Video, Map, Brain, Code, FileText,
-  Headphones, BookOpen, ClipboardList, Search, Calendar,
-  BarChart2, Clock, User, AlertTriangle,
+  Headphones, BookOpen, ClipboardList, Search,
+  BarChart2, Clock, AlertTriangle,
 } from 'lucide-react';
-import axios from 'axios';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -62,6 +62,10 @@ interface AdminStats {
     output_tokens: number;
     total_tokens: number;
     model_name: string;
+    provider?: string;
+    is_estimated?: boolean;
+    latency_ms?: number;
+    status?: string;
     created_at: string;
   }>;
 }
@@ -202,7 +206,7 @@ function DonutChart({ data }: { data: Array<{ activity_type: string; total_token
 
 export default function AdminDashboardPage() {
   const navigate  = useNavigate();
-  const { user, isAuthenticated } = useAppSelector(s => s.auth);
+  const { isAuthenticated } = useAppSelector(s => s.auth);
 
   const [stats, setStats]               = useState<AdminStats | null>(null);
   const [loading, setLoading]           = useState(true);
@@ -224,18 +228,13 @@ export default function AdminDashboardPage() {
   const fetchStats = async () => {
     setLoading(true); setError(null);
     try {
-      const token = localStorage.getItem('access_token');
-      const base  = (import.meta as any).env?.VITE_API_URL || 'http://localhost:8000/api';
       const params: Record<string, string> = {};
       if (activeFilter !== 'all') params.activity_type = activeFilter;
       if (dateFrom) params.date_from = dateFrom;
       if (dateTo)   params.date_to   = dateTo;
 
-      const res = await axios.get(`${base}/admin/stats/`, {
-        headers: { Authorization: `Bearer ${token}` },
-        params,
-      });
-      setStats(res.data);
+      const data = await adminAPI.getStats(params);
+      setStats(data);
     } catch (e: any) {
       if (e.response?.status === 403) {
         setError('Access denied. You need staff/admin privileges to view this page.');
@@ -499,9 +498,8 @@ export default function AdminDashboardPage() {
                   <tr><td colSpan={7} style={{ textAlign: 'center', padding: 32, color: '#94a3b8', fontSize: 13 }}>No users found</td></tr>
                 )}
                 {filteredUsers.map(u => (
-                  <>
+                  <Fragment key={u.user_id}>
                     <tr
-                      key={u.user_id}
                       style={{
                         ...styles.tr,
                         background: expandedUser === u.user_id ? '#f8faff' : undefined,
@@ -575,7 +573,7 @@ export default function AdminDashboardPage() {
                         </td>
                       </tr>
                     )}
-                  </>
+                  </Fragment>
                 ))}
               </tbody>
             </table>
@@ -617,7 +615,14 @@ export default function AdminDashboardPage() {
                         {meta.label}
                       </span>
                     </div>
-                    <div style={{ fontSize: 11, color: '#94a3b8' }}>{row['user__email']}</div>
+                    <div style={{ fontSize: 11, color: '#94a3b8' }}>
+                      {row['user__email']}
+                      {row.provider ? ` · ${row.provider}` : ''}
+                      {row.model_name ? ` / ${row.model_name}` : ''}
+                      {typeof row.latency_ms === 'number' && row.latency_ms > 0 ? ` · ${row.latency_ms}ms` : ''}
+                      {row.status && row.status !== 'success' ? ` · ${row.status}` : ''}
+                      {row.is_estimated ? ' · est.' : ''}
+                    </div>
                   </div>
                   <div style={{ textAlign: 'right', flexShrink: 0 }}>
                     <div style={{ fontSize: 13, fontWeight: 700, color: '#6366f1' }}>{formatTokens(row.total_tokens)} tok</div>
@@ -635,7 +640,7 @@ export default function AdminDashboardPage() {
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
 
-function StatCard({ icon, label, value, sub, color, gradient }: {
+function StatCard({ icon, label, value, sub, color: _color, gradient }: {
   icon: React.ReactNode;
   label: string;
   value: string;

@@ -1,5 +1,5 @@
 import { useState, useRef, useLayoutEffect, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence } from 'motion/react';
 import { Network, ChevronRight, ChevronLeft, Book, Lightbulb } from 'lucide-react';
 import { MindMapData, MindMapBranch } from '../../services/api';
 import { cn } from './ui/utils';

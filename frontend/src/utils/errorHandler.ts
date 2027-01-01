@@ -85,8 +85,8 @@ function parseBackendError(data: any): string[] {
       });
     } else if (typeof fieldErrors === 'string') {
       messages.push(`${label}: ${fieldErrors}`);
-    } else if (fieldErrors && typeof fieldErrors === 'object' && fieldErrors.message) {
-      messages.push(`${label}: ${fieldErrors.message}`);
+    } else if (fieldErrors && typeof fieldErrors === 'object' && 'message' in fieldErrors && (fieldErrors as any).message) {
+      messages.push(`${label}: ${(fieldErrors as any).message}`);
     } else {
       messages.push(`${label}: ${String(fieldErrors)}`);
     }

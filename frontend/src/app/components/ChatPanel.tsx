@@ -1,26 +1,25 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { Send, Loader2, Bot, User, Sparkles, BookOpen, Trash2, MessageSquare, History, ChevronRight } from 'lucide-react';
 import { chatAPI, ChatMessage } from '../../services/api';
+import { MarkdownRenderer } from '../../components/MarkdownRenderer';
 import { Button } from './ui/button';
 import { ScrollArea } from './ui/scroll-area';
 import { cn } from './ui/utils';
-import ReactMarkdown from 'react-markdown';
-import rehypeHighlight from 'rehype-highlight';
 
 interface ChatPanelProps {
-  context: string;
   topicName: string;
   courseName: string;
   hasContent: boolean;
-  enrollmentId?: number;
+  enrollmentId?: string | number;
+  lessonId?: string | number;
 }
 
 export function ChatPanel({
-  context,
   topicName,
-  courseName,
+  courseName: _courseName,
   hasContent,
   enrollmentId,
+  lessonId,
 }: ChatPanelProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [allMessages, setAllMessages] = useState<ChatMessage[]>([]);
@@ -92,8 +91,8 @@ export function ChatPanel({
     textarea.style.height = Math.min(textarea.scrollHeight, 120) + 'px';
   };
 
-  const handleSend = useCallback(async () => {
-    const trimmed = input.trim();
+  const submitMessage = useCallback(async (rawMessage: string) => {
+    const trimmed = rawMessage.trim();
     if (!trimmed || isLoading || !hasContent || !enrollmentId) return;
 
     const userMessage: ChatMessage = { role: 'user', content: trimmed };
@@ -101,7 +100,6 @@ export function ChatPanel({
     setInput('');
     setIsLoading(true);
 
-    // Reset textarea height
     if (inputRef.current) {
       inputRef.current.style.height = 'auto';
     }
@@ -109,36 +107,37 @@ export function ChatPanel({
     try {
       const response = await chatAPI.sendMessage({
         message: trimmed,
-        context,
-        topic_name: topicName,
-        course_name: courseName,
         enrollment_id: enrollmentId,
+        lesson_id: lessonId,
+        topic_name: topicName,
       });
 
       const assistantMessage: ChatMessage = {
         role: 'assistant',
         content: response.response,
+        citations: response.citations,
       };
       setMessages((prev) => [...prev, assistantMessage]);
-      
-      // Reload all messages to update history
-      if (enrollmentId) {
-        chatAPI.getChatHistory(enrollmentId).then((res) => {
-          setAllMessages(res.messages);
-        });
-      }
+
+      chatAPI.getChatHistory(enrollmentId).then((res) => {
+        setAllMessages(res.messages);
+      }).catch(() => undefined);
     } catch (error: any) {
       const errorMessage: ChatMessage = {
         role: 'assistant',
         content:
           'Sorry, I encountered an error. Please try again. ' +
-          (error?.response?.data?.error || ''),
+          (error?.response?.data?.error || error?.response?.data?.detail || ''),
       };
       setMessages((prev) => [...prev, errorMessage]);
     } finally {
       setIsLoading(false);
     }
-  }, [input, isLoading, hasContent, context, topicName, courseName, enrollmentId]);
+  }, [isLoading, hasContent, topicName, enrollmentId, lessonId]);
+
+  const handleSend = useCallback(() => {
+    void submitMessage(input);
+  }, [submitMessage, input]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -333,43 +332,7 @@ export function ChatPanel({
                 ].map((suggestion) => (
                   <button
                     key={suggestion}
-                    onClick={() => {
-                      if (!enrollmentId) return;
-                      const msg = suggestion;
-                      setInput('');
-                      const userMsg: ChatMessage = { role: 'user', content: msg };
-                      setMessages((prev) => [...prev, userMsg]);
-                      setIsLoading(true);
-                      chatAPI
-                        .sendMessage({
-                          message: msg,
-                          context,
-                          topic_name: topicName,
-                          course_name: courseName,
-                          enrollment_id: enrollmentId,
-                        })
-                        .then((res) => {
-                          setMessages((prev) => [
-                            ...prev,
-                            { role: 'assistant', content: res.response },
-                          ]);
-                          // Reload all messages to update history
-                          if (enrollmentId) {
-                            chatAPI.getChatHistory(enrollmentId).then((response) => {
-                              setAllMessages(response.messages);
-                            });
-                          }
-                        })
-                        .catch(() => {
-                          setMessages((prev) => [
-                            ...prev,
-                            { role: 'assistant', content: 'Sorry, something went wrong.' },
-                          ]);
-                        })
-                        .finally(() => {
-                          setIsLoading(false);
-                        });
-                    }}
+                    onClick={() => void submitMessage(suggestion)}
                     className="w-full text-left px-3 py-2 rounded-lg bg-gray-50 hover:bg-gray-100 border border-gray-200 text-xs text-gray-700 transition-colors flex items-center gap-2"
                   >
                     <Sparkles className="w-3 h-3 text-neutral-700 shrink-0" />
@@ -402,32 +365,23 @@ export function ChatPanel({
                 )}
               >
                 {msg.role === 'assistant' ? (
-                  <div className="chat-markdown prose prose-sm prose-gray max-w-none">
-                    <ReactMarkdown
-                      rehypePlugins={[rehypeHighlight]}
-                      components={{
-                        h1: ({ ...props }) => <h1 className="text-sm font-bold text-gray-900 mt-3 mb-1" {...props} />,
-                        h2: ({ ...props }) => <h2 className="text-sm font-bold text-gray-900 mt-3 mb-1" {...props} />,
-                        h3: ({ ...props }) => <h3 className="text-xs font-semibold text-gray-900 mt-2 mb-1" {...props} />,
-                        p: ({ ...props }) => <p className="mb-1.5" {...props} />,
-                        code: ({ ...props }) => {
-                          const { className } = props;
-                          const isInline = !className?.includes('language-');
-                          if (isInline) {
-                            return <code className="bg-gray-200 text-pink-600 px-1 py-0.5 rounded text-[10px]" {...props} />;
-                          }
-                          return <code className={cn(className, "font-mono")} {...props} />;
-                        },
-                        pre: ({ ...props }) => (
-                          <pre className="bg-[#1e1e1e] text-[#d4d4d4] rounded-lg p-3 overflow-x-auto my-2 text-xs border border-gray-800 shadow-md not-prose" {...props} />
-                        ),
-                        ul: ({ ...props }) => <ul className="list-disc ml-4 mb-2 space-y-1" {...props} />,
-                        ol: ({ ...props }) => <ol className="list-decimal ml-4 mb-2 space-y-1" {...props} />,
-                        li: ({ ...props }) => <li className="leading-relaxed" {...props} />,
-                      }}
-                    >
-                      {msg.content}
-                    </ReactMarkdown>
+                  <div className="space-y-2">
+                    <MarkdownRenderer content={msg.content} compact />
+                    {Array.isArray(msg.citations) && msg.citations.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-1.5 border-t border-gray-200">
+                        {msg.citations.map((cite, cIdx) => (
+                          <span
+                            key={`${cite.chunk_id}-${cIdx}`}
+                            title={cite.snippet}
+                            className="inline-flex items-center gap-1 rounded-md bg-white border border-gray-200 px-1.5 py-0.5 text-[10px] text-gray-600"
+                          >
+                            <span className="font-semibold text-neutral-800">[{cIdx + 1}]</span>
+                            <span className="truncate max-w-[120px]">{cite.topic_name}</span>
+                            <span className="text-gray-400">{(cite.score * 100).toFixed(0)}%</span>
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <p className="whitespace-pre-wrap">{msg.content}</p>
@@ -479,7 +433,7 @@ export function ChatPanel({
           </Button>
         </div>
         <p className="text-[10px] text-gray-600 mt-1.5 text-center">
-          AI answers based on generated content
+          RAG tutor grounded in indexed course materials
         </p>
       </div>
       </div>

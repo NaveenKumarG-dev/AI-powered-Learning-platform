@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router';
-import { Network, Video, FileText, BookOpen, Film, CheckCircle2, Award } from 'lucide-react';
+import { Video, BookOpen, Film, CheckCircle2, Award } from 'lucide-react';
 import { Sidebar } from '../components/Sidebar';
 
 interface Answer {
@@ -53,7 +53,7 @@ export default function LearningPathPage() {
     navigate('/final-quiz', { state: { courseName, learningStyle, answers, questions } });
   };
 
-  const renderLearningContent = (type: string, moduleId: number) => {
+  const renderLearningContent = (type: string, _moduleId: number) => {
     switch (type) {
       case 'mindmap':
         return (
@@ -185,7 +185,6 @@ export default function LearningPathPage() {
                 </span>
               </div>
               <div className="w-full h-3 bg-gray-200 rounded-full overflow-hidden">
-                {/* eslint-disable-next-line react/forbid-dom-props */}
                 <div
                   className="h-full bg-neutral-900 transition-all duration-300"
                   style={{ width: `${overallProgress}%` }}

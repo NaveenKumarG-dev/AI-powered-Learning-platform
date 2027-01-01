@@ -97,18 +97,6 @@ export default function LoginPage() {
 
   const errorMessages = getErrorMessages();
 
-  // Debug: log auth errors to console for diagnosis
-  useEffect(() => {
-    if (error) {
-      // eslint-disable-next-line no-console
-      console.debug('[LoginPage] auth error in store:', error);
-    }
-    if (localError) {
-      // eslint-disable-next-line no-console
-      console.debug('[LoginPage] localError:', localError);
-    }
-  }, [error, localError]);
-
   return (
     <div className="min-h-screen bg-[#f7f5f1] flex items-center justify-center p-4">
       <div className="w-full max-w-md">

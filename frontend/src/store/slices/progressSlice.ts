@@ -31,18 +31,6 @@ export const fetchModuleProgress = createAsyncThunk(
   }
 );
 
-export const updateModuleProgress = createAsyncThunk(
-  'progress/updateModuleProgress',
-  async ({ id, data }: { id: string | number; data: Partial<ModuleProgress> }, { rejectWithValue }) => {
-    try {
-      const progress = await progressAPI.updateModuleProgress(id, data);
-      return progress;
-    } catch (error: any) {
-      return rejectWithValue(error.response?.data || 'Failed to update progress');
-    }
-  }
-);
-
 export const fetchUserAchievements = createAsyncThunk(
   'progress/fetchUserAchievements',
   async (_, { rejectWithValue }) => {
@@ -87,23 +75,6 @@ const progressSlice = createSlice({
         state.moduleProgress = action.payload;
       })
       .addCase(fetchModuleProgress.rejected, (state, action) => {
-        state.loading = false;
-        state.error = action.payload as string;
-      });
-
-    // Update module progress
-    builder
-      .addCase(updateModuleProgress.pending, (state) => {
-        state.loading = true;
-      })
-      .addCase(updateModuleProgress.fulfilled, (state, action: PayloadAction<ModuleProgress>) => {
-        state.loading = false;
-        const index = state.moduleProgress.findIndex((p) => p.id === action.payload.id);
-        if (index !== -1) {
-          state.moduleProgress[index] = action.payload;
-        }
-      })
-      .addCase(updateModuleProgress.rejected, (state, action) => {
         state.loading = false;
         state.error = action.payload as string;
       });
