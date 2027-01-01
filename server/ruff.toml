@@ -1,0 +1,10 @@
+line-length = 120
+target-version = "py311"
+
+[lint]
+select = ["E", "F", "W", "B", "S"]
+ignore = ["E501", "S101", "S105", "S106", "S110"]
+
+[lint.per-file-ignores]
+"api/tests/*" = ["S105", "S106", "S107", "S108"]
+"api/migrations/*" = ["E", "F", "W"]

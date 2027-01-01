@@ -1,27 +1,28 @@
-# Core runtime dependencies for the Vercel backend deployment.
-# Heavy local media/ML packages are intentionally excluded because they exceed
-# Vercel's Lambda storage limit and are only needed for the local Docker stack.
-pillow
-edge-tts
-requests
-duckduckgo-search
+# Pinned runtime dependencies for AI-Powered Learning Platform (MySQL 8.x + LangChain + Google Gemini)
+Django==5.2.10
+djangorestframework==3.16.1
+django-cors-headers==4.9.0
+djangorestframework-simplejwt==5.5.1
+django-filter==25.2
+mysqlclient==2.2.8
+python-dotenv==1.2.2
+gunicorn==25.2.0
 
-# MongoDB connector for Django
-django-mongodb-backend
-dnspython>=2.0.0
+# Async workers
+celery==5.6.2
+redis==7.4.0
 
-# Django ecosystem
-djangorestframework
-django-cors-headers
-djangorestframework-simplejwt
-django-filter
+# AI Orchestration (LangChain + Google Gemini)
+langchain==1.2.10
+langchain-core==1.4.0
+langchain-text-splitters==1.1.1
+langchain-google-genai==4.2.1
+google-genai==1.66.0
+pydantic==2.12.5
+numpy==2.4.4
 
-# Async task queue is disabled in the Vercel build.
-
-# LangChain for AI course planning
-langchain>=0.3.0
-langchain-aws>=0.2.0
-langchain-ollama>=0.2.0
-langchain-core>=0.3.0
-pydantic>=2.0.0
-boto3>=1.26.0
+# Media generation & safe HTTP utilities
+edge-tts==7.2.8
+pillow==12.1.1
+requests==2.33.1
+playwright==1.58.0

@@ -1,114 +1,199 @@
-import logging
+"""Durable Celery background tasks with timeouts, bounded retries, and cleanup."""
 
-from django.core.files import File
+import logging
+import os
+
+from celery import shared_task
 from django.utils import timezone
 
 logger = logging.getLogger(__name__)
 
 
-try:
-    from celery import shared_task
-except Exception:
-    def shared_task(*decorator_args, **decorator_kwargs):
-        def decorator(function):
-            def delay(*args, **kwargs):
-                return function(*args, **kwargs)
-
-            function.delay = delay
-            return function
-
-        if decorator_args and callable(decorator_args[0]) and not decorator_kwargs:
-            return decorator(decorator_args[0])
-
-        return decorator
-
-
-@shared_task(bind=True, max_retries=0)
+@shared_task(
+    bind=True,
+    max_retries=1,
+    soft_time_limit=300,
+    time_limit=360,
+    acks_late=True,
+)
 def generate_video_task(self, task_id: str):
-    """Celery task that runs the full video generation pipeline."""
-    from api.models import VideoTask, Resource
+    """Run the 3-stage video pipeline in a background worker (no duplicate file copy)."""
+    from api.models import ActivityLog, Resource, VideoTask
     from api.services.video_generator import VideoGeneratorService
-    import os
 
     try:
-        video_task = VideoTask.objects.get(pk=task_id)
+        video_task = VideoTask.objects.select_related('owner', 'lesson').get(pk=task_id)
     except VideoTask.DoesNotExist:
-        logger.error("VideoTask %s not found", task_id)
+        logger.error('VideoTask %s not found', task_id)
         return
 
+    if video_task.status == VideoTask.Status.COMPLETED:
+        return  # idempotent
+
     try:
-        # Fetch generated lesson content if linked to a lesson
-        lesson_content = None
-        if video_task.lesson and video_task.lesson.content:
-            lesson_content = video_task.lesson.content
-            logger.info("Using lesson content (%d chars) for video generation", len(lesson_content))
+        lesson_content = video_task.lesson.content if video_task.lesson and video_task.lesson.content else None
+        service = VideoGeneratorService(task_id, user=video_task.owner)
+        final_path, blueprint, duration = service.run(video_task.topic, content=lesson_content)
 
-        service = VideoGeneratorService(task_id)
-        final_path = service.run(video_task.topic, content=lesson_content)
-
-        # Save the video file to the model's FileField
-        with open(final_path, "rb") as f:
-            video_task.video_file.save(
-                f"video_{task_id}.mp4",
-                File(f),
-                save=False,
-            )
-
-        # Get duration from the generated video
-        try:
-            import subprocess
-            cmd = [
-                "ffprobe", "-v", "quiet",
-                "-show_entries", "format=duration",
-                "-of", "csv=p=0",
-                final_path,
-            ]
-            result = subprocess.run(cmd, capture_output=True, text=True, timeout=30, check=True)
-            video_task.duration_seconds = int(float(result.stdout.strip()))
-        except Exception as e:
-            logger.warning("Could not get video duration: %s", e)
-            pass
-
-        video_task.status = "completed"
-        video_task.progress_message = "Video generation complete."
+        rel_name = f'videos/{os.path.basename(final_path)}'
+        video_task.video_file.name = rel_name
+        video_task.script_data = blueprint
+        video_task.duration_seconds = duration
+        video_task.status = VideoTask.Status.COMPLETED
+        video_task.progress_message = 'Video generation complete.'
         video_task.completed_at = timezone.now()
         video_task.save()
-        logger.info("VideoTask %s completed successfully.", task_id)
 
-        # Create Resource record if linked to a lesson
         if video_task.lesson:
-            try:
-                # Check if resource already exists for this video task
-                existing_resource = Resource.objects.filter(
-                    lesson=video_task.lesson,
-                    resource_type='video',
-                    title=f"{video_task.topic} - Video"
-                ).first()
-                
-                if not existing_resource:
-                    file_size = os.path.getsize(final_path) if os.path.exists(final_path) else 0
-                    
-                    Resource.objects.create(
-                        lesson=video_task.lesson,
-                        resource_type='video',
-                        title=f"{video_task.topic} - Video",
-                        content_json=video_task.script_data,
-                        file=video_task.video_file,
-                        file_size_bytes=file_size,
-                        duration_seconds=video_task.duration_seconds,
-                        is_generated=True,
-                        generation_model='3-stage-pipeline: SD-LCM + Playwright + Edge-TTS + FFmpeg'
-                    )
-                    logger.info(f"✅ Created Resource record for video: {video_task.topic}")
-                else:
-                    logger.info(f"ℹ️ Resource already exists for video: {video_task.topic}")
-            except Exception as resource_error:
-                logger.error(f"❌ Failed to create Resource record: {resource_error}")
+            existing_count = Resource.objects.filter(lesson=video_task.lesson, resource_type='video').count()
+            file_size = os.path.getsize(final_path) if os.path.exists(final_path) else 0
+            Resource.objects.create(
+                lesson=video_task.lesson,
+                resource_type=Resource.ResourceType.VIDEO,
+                title=f'{video_task.topic} - Video #{existing_count + 1}',
+                content_json=blueprint,
+                file=rel_name,
+                file_size_bytes=file_size,
+                duration_seconds=duration,
+                is_generated=True,
+                generation_provider='google_gemini',
+                generation_model='gemini+playwright+edge-tts+ffmpeg',
+            )
 
+        if video_task.owner:
+            ActivityLog.objects.create(
+                user=video_task.owner,
+                activity_type=ActivityLog.ActivityType.VIDEO_GENERATED,
+                title=f'Generated video for {video_task.topic}',
+                description=f'Video task {task_id} completed.',
+                metadata={'video_task_id': str(task_id)},
+            )
     except Exception as exc:
-        logger.exception("VideoTask %s failed", task_id)
+        logger.exception('VideoTask %s failed', task_id)
         VideoTask.objects.filter(pk=task_id).update(
-            status="failed",
-            error_message=str(exc),
-            progress_message="Generation failed.",
+            status=VideoTask.Status.FAILED,
+            error_message='Video generation failed. Check server logs for details.',
+            progress_message='Generation failed.',
+            completed_at=timezone.now(),
         )
+
+
+@shared_task(
+    bind=True,
+    max_retries=1,
+    soft_time_limit=120,
+    time_limit=150,
+    acks_late=True,
+)
+def plan_course_task(self, task_id: str):
+    """Run Gemini structured course planning and persist resulting courses."""
+    from django.db import transaction
+
+    from api.models import Course, CoursePlanningTask
+    from api.services.course_planning_service import CoursePlanningService
+
+    try:
+        cpt = CoursePlanningTask.objects.select_related('owner').get(pk=task_id)
+    except CoursePlanningTask.DoesNotExist:
+        logger.error('CoursePlanningTask %s not found', task_id)
+        return
+
+    if cpt.status == CoursePlanningTask.Status.COMPLETED:
+        return  # idempotent
+
+    difficulty_map = {
+        'Beginner': 'beginner',
+        'Intermediate': 'intermediate',
+        'Advanced': 'advanced',
+    }
+
+    try:
+        cpt.status = CoursePlanningTask.Status.PROCESSING
+        cpt.progress_message = 'Analyzing topic and generating course plan...'
+        cpt.save(update_fields=['status', 'progress_message'])
+
+        service = CoursePlanningService()
+        plan = service.create_course_plan(
+            course_title=cpt.course_title,
+            course_description=cpt.course_description,
+            user=cpt.owner,
+        )
+        plan_dict = service.plan_to_dict(plan)
+
+        created_course_ids: list[int] = []
+        with transaction.atomic():
+            if plan.is_broad:
+                parent = Course.objects.create(
+                    title=cpt.course_title,
+                    name=cpt.course_title,
+                    description=cpt.course_description,
+                    category=cpt.category,
+                    difficulty_level=cpt.difficulty_level,
+                    estimated_duration=cpt.estimated_duration,
+                    thumbnail=cpt.thumbnail,
+                    is_sub_topic=False,
+                    parent_topic_name='',
+                    is_popular=False,
+                    created_by=cpt.owner,
+                )
+                created_course_ids.append(parent.id)
+                for item in plan.courses:
+                    child = Course.objects.create(
+                        title=item.course_name,
+                        name=item.course_name,
+                        description=item.description,
+                        category=cpt.category,
+                        difficulty_level=difficulty_map.get(item.difficulty, 'beginner'),
+                        estimated_duration=cpt.estimated_duration,
+                        thumbnail=cpt.thumbnail,
+                        is_sub_topic=True,
+                        parent_topic_name=cpt.course_title,
+                        is_popular=False,
+                        created_by=cpt.owner,
+                        prerequisites=item.prerequisites,
+                    )
+                    created_course_ids.append(child.id)
+            else:
+                item = plan.courses[0]
+                single = Course.objects.create(
+                    title=item.course_name,
+                    name=item.course_name,
+                    description=item.description,
+                    category=cpt.category,
+                    difficulty_level=difficulty_map.get(item.difficulty, cpt.difficulty_level),
+                    estimated_duration=cpt.estimated_duration,
+                    thumbnail=cpt.thumbnail,
+                    is_sub_topic=True,
+                    parent_topic_name='',
+                    is_popular=False,
+                    created_by=cpt.owner,
+                )
+                created_course_ids.append(single.id)
+
+            cpt.result_data = plan_dict
+            cpt.created_courses = created_course_ids
+            cpt.status = CoursePlanningTask.Status.COMPLETED
+            cpt.progress_message = f'Successfully created {len(created_course_ids)} course(s).'
+            cpt.completed_at = timezone.now()
+            cpt.save()
+    except Exception:
+        logger.exception('CoursePlanningTask %s failed', task_id)
+        CoursePlanningTask.objects.filter(pk=task_id).update(
+            status=CoursePlanningTask.Status.FAILED,
+            error_message='Course planning failed. Please try again later.',
+            progress_message='Course planning failed.',
+            completed_at=timezone.now(),
+        )
+
+
+@shared_task(max_retries=2, soft_time_limit=120, time_limit=150)
+def index_lesson_rag_task(lesson_id: int, user_id: int | None = None):
+    """Incrementally index authoritative lesson content into MySQL DocumentChunk."""
+    from api.models import Lesson, User
+    from api.services.ai.rag import index_lesson_content
+
+    lesson = Lesson.objects.select_related('module__course').filter(pk=lesson_id).first()
+    if not lesson:
+        return 0
+    user = User.objects.filter(pk=user_id).first() if user_id else None
+    return index_lesson_content(lesson, user=user)

@@ -1,28 +1,66 @@
-from django.urls import path, include
+from django.urls import include, path
 from rest_framework.routers import DefaultRouter
-from rest_framework_simplejwt.views import TokenRefreshView
 
 from .views import (
-    GenerateVideoView, VideoTaskStatusView,
-    CoursePlanningView, CoursePlanningStatusView,
-    RegisterView, CustomTokenObtainPairView, LogoutView,
-    UserProfileView, LearningProfileView,
-    CourseViewSet, ModuleViewSet, LessonViewSet, ResourceViewSet,
-    EnrollmentViewSet, QuestionViewSet, QuizAttemptViewSet, QuizAnswerViewSet,
-    ModuleProgressViewSet, LessonProgressViewSet, LearningRoadmapViewSet, AchievementViewSet,
-    UserAchievementViewSet, ActivityLogViewSet, DashboardView, AdminStatsView,
-    InitialAssessmentView, EvaluateAssessmentView, GetSyllabusView,
-    GenerateTopicContentView, GenerateTopicQuizView, EvaluateTopicQuizView,
-    GenerateTopicMindMapView, GenerateRemediationContentView, GenerateDynamicScriptView,
-    GeneratePersonaOptionsView, GenerateScenarioOptionsView, GeneratePodcastView,
-    ChatWithContextView, GetChatHistoryView, ClearChatHistoryView,
-    GenerateCodingProblemView, CodingProblemDetailView,
-    CreateCodeSubmissionView, CodeExecutionTaskStatusView, CodeSubmissionResultView,
-    GenerateSampleCodeView, RunSampleCodeView,
-    StartInteractiveSampleCodeView, SendInteractiveSampleInputView, StopInteractiveSampleCodeView,
+    AchievementViewSet,
+    ActivityLogViewSet,
+    AdminStatsView,
+    ChangePasswordView,
+    ChatWithContextView,
+    ClearChatHistoryView,
+    CodeExecutionTaskStatusView,
+    CodeSubmissionResultView,
+    CodingProblemDetailView,
+    CookieTokenRefreshView,
+    CoursePlanningStatusView,
+    CoursePlanningView,
+    CourseViewSet,
+    CreateCodeSubmissionView,
+    CustomTokenObtainPairView,
+    DashboardView,
+    EnrollmentViewSet,
+    EvaluateAssessmentView,
+    EvaluateTopicQuizView,
+    GenerateCodingProblemView,
+    GenerateDynamicScriptView,
+    GeneratePersonaOptionsView,
+    GeneratePodcastView,
+    GenerateRemediationContentView,
+    GenerateSampleCodeView,
+    GenerateScenarioOptionsView,
+    GenerateTopicContentView,
+    GenerateTopicMindMapView,
+    GenerateTopicQuizView,
+    GenerateVideoView,
+    GetChatHistoryView,
+    GetSyllabusView,
+    HealthLiveView,
+    HealthReadyView,
+    InitialAssessmentView,
+    LearningProfileView,
+    LearningRoadmapViewSet,
+    LessonProgressViewSet,
+    LessonViewSet,
+    LogoutView,
+    ModuleProgressViewSet,
+    ModuleViewSet,
+    PasswordResetConfirmView,
+    PasswordResetRequestView,
+    ProtectedMediaView,
+    QuestionViewSet,
+    QuizAnswerViewSet,
+    QuizAttemptViewSet,
+    RegisterView,
+    ResourceViewSet,
+    RunSampleCodeView,
+    SendInteractiveSampleInputView,
+    StartInteractiveSampleCodeView,
+    StopInteractiveSampleCodeView,
+    UserAchievementViewSet,
+    UserProfileView,
+    VideoTaskStatusView,
 )
 
-# Create router for ViewSets
 router = DefaultRouter()
 router.register(r'courses', CourseViewSet, basename='course')
 router.register(r'modules', ModuleViewSet, basename='module')
@@ -40,34 +78,42 @@ router.register(r'user-achievements', UserAchievementViewSet, basename='user-ach
 router.register(r'activity-logs', ActivityLogViewSet, basename='activity-log')
 
 urlpatterns = [
+    # Health / Readiness
+    path('health/', HealthLiveView.as_view(), name='health-live'),
+    path('health/ready/', HealthReadyView.as_view(), name='health-ready'),
+
     # Authentication
     path('auth/register/', RegisterView.as_view(), name='auth-register'),
     path('auth/login/', CustomTokenObtainPairView.as_view(), name='auth-login'),
     path('auth/logout/', LogoutView.as_view(), name='auth-logout'),
-    path('auth/token/refresh/', TokenRefreshView.as_view(), name='auth-token-refresh'),
-    
+    path('auth/token/refresh/', CookieTokenRefreshView.as_view(), name='auth-token-refresh'),
+    path('auth/change-password/', ChangePasswordView.as_view(), name='auth-change-password'),
+    path('auth/password-reset/', PasswordResetRequestView.as_view(), name='auth-password-reset'),
+    path('auth/password-reset/confirm/', PasswordResetConfirmView.as_view(), name='auth-password-reset-confirm'),
+
     # User Profile
     path('users/me/', UserProfileView.as_view(), name='user-profile'),
     path('users/me/learning-profile/', LearningProfileView.as_view(), name='learning-profile'),
-    
-    # Dashboard
+
+    # Dashboard & Admin
     path('dashboard/', DashboardView.as_view(), name='dashboard'),
-    
-    # Admin Dashboard Stats (staff/superuser only)
     path('admin/stats/', AdminStatsView.as_view(), name='admin-stats'),
-    
+
+    # Authenticated Media Serving (works when DEBUG=False)
+    path('media/<path:rel_path>', ProtectedMediaView.as_view(), name='protected-media'),
+
     # Video Generation
     path('videos/generate/', GenerateVideoView.as_view(), name='video-generate'),
     path('videos/status/<uuid:task_id>/', VideoTaskStatusView.as_view(), name='video-status'),
-    
+
     # Course Planning
     path('courses/plan/', CoursePlanningView.as_view(), name='course-plan'),
     path('courses/plan/status/<uuid:task_id>/', CoursePlanningStatusView.as_view(), name='course-plan-status'),
-    
+
     # Assessment & Personalized Learning
     path('assessment/initial/', InitialAssessmentView.as_view(), name='assessment-initial'),
     path('assessment/evaluate/', EvaluateAssessmentView.as_view(), name='assessment-evaluate'),
-    path('assessment/syllabus/<str:enrollment_id>/', GetSyllabusView.as_view(), name='assessment-syllabus'),
+    path('assessment/syllabus/<int:enrollment_id>/', GetSyllabusView.as_view(), name='assessment-syllabus'),
     path('assessment/topic/content/', GenerateTopicContentView.as_view(), name='topic-content'),
     path('assessment/topic/dynamic-script/', GenerateDynamicScriptView.as_view(), name='topic-dynamic-script'),
     path('assessment/topic/quiz/', GenerateTopicQuizView.as_view(), name='topic-quiz'),
@@ -77,7 +123,7 @@ urlpatterns = [
 
     # Coding Lab
     path('coding/problems/generate/', GenerateCodingProblemView.as_view(), name='coding-problem-generate'),
-    path('coding/problems/<str:problem_id>/', CodingProblemDetailView.as_view(), name='coding-problem-detail'),
+    path('coding/problems/<int:problem_id>/', CodingProblemDetailView.as_view(), name='coding-problem-detail'),
     path('coding/submissions/', CreateCodeSubmissionView.as_view(), name='coding-submission-create'),
     path('coding/tasks/<uuid:task_id>/', CodeExecutionTaskStatusView.as_view(), name='coding-task-status'),
     path('coding/submissions/<uuid:submission_id>/result/', CodeSubmissionResultView.as_view(), name='coding-submission-result'),
@@ -86,17 +132,17 @@ urlpatterns = [
     path('coding/samples/interactive/start/', StartInteractiveSampleCodeView.as_view(), name='coding-sample-interactive-start'),
     path('coding/samples/interactive/input/', SendInteractiveSampleInputView.as_view(), name='coding-sample-interactive-input'),
     path('coding/samples/interactive/stop/', StopInteractiveSampleCodeView.as_view(), name='coding-sample-interactive-stop'),
-    
+
     # Podcast Generation
     path('podcast/personas/', GeneratePersonaOptionsView.as_view(), name='podcast-personas'),
     path('podcast/scenarios/', GenerateScenarioOptionsView.as_view(), name='podcast-scenarios'),
     path('podcast/generate/', GeneratePodcastView.as_view(), name='podcast-generate'),
-    
-    # RAG Chatbot
+
+    # Grounded RAG AI Tutor
     path('chat/', ChatWithContextView.as_view(), name='chat'),
     path('chat/history/', GetChatHistoryView.as_view(), name='chat-history'),
     path('chat/clear/', ClearChatHistoryView.as_view(), name='chat-clear'),
-    
-    # Router URLs (all ViewSets)
+
+    # Router ViewSets
     path('', include(router.urls)),
 ]
