@@ -104,7 +104,11 @@ def recalculate_enrollment_progress(enrollment: Enrollment) -> float:
     syllabus = PersonalizedSyllabus.objects.filter(enrollment=enrollment).first()
     total_topics = syllabus.total_topics if syllabus else 0
     if total_topics <= 0:
-        total_topics = Lesson.objects.filter(module__course=enrollment.course).count()
+        total_topics = Lesson.objects.filter(module__enrollment=enrollment).count()
+    if total_topics <= 0:
+        total_topics = Lesson.objects.filter(
+            module__course=enrollment.course, module__enrollment__isnull=True, is_quarantined=False,
+        ).count()
 
     mastered = enrollment.lesson_progresses.filter(
         is_completed=True,
@@ -176,12 +180,13 @@ def recalculate_module_progress(enrollment: Enrollment, module: Module, *, lates
             description=f'Mastered all {total_in_mod} topics in {module.title}.',
             metadata={'course_id': enrollment.course_id, 'module_id': module.id},
         )
-        # Unlock next sequential module immediately in ModuleProgress for backend consistency.
-        next_mod = (
-            Module.objects.filter(course=enrollment.course, order__gt=module.order)
-            .order_by('order')
-            .first()
+        # Unlock next sequential module strictly within THIS learner's enrollment (IND-01 + IND-03).
+        next_mod_qs = (
+            Module.objects.filter(enrollment=enrollment, order__gt=module.order)
+            if module.enrollment_id == enrollment.id
+            else Module.objects.filter(course=enrollment.course, enrollment__isnull=True, is_quarantined=False, order__gt=module.order)
         )
+        next_mod = next_mod_qs.order_by('order').first()
         if next_mod is not None:
             next_mp, created = ModuleProgress.objects.get_or_create(
                 enrollment=enrollment,
@@ -330,7 +335,7 @@ def record_study_heartbeat(
     lesson: Lesson | None,
     seconds_delta: int,
 ) -> dict[str, Any]:
-    """Accumulate bounded active study duration (max 300s/heartbeat) in MySQL."""
+    """Accumulate bounded active study duration enforcing wall-clock elapsed time (IND-07)."""
     bounded = max(0, min(MAX_HEARTBEAT_SECONDS, int(seconds_delta)))
     now = timezone.now()
     with transaction.atomic():
@@ -346,19 +351,26 @@ def record_study_heartbeat(
             .first()
         )
         if session is None:
+            # First ping of a fresh session records at most 60s (prevents create-spam inflation).
+            accepted_delta = min(bounded, 60)
             session = StudySession.objects.create(
                 user=enrollment.user,
                 enrollment=enrollment,
                 lesson=lesson,
-                duration_seconds=bounded,
+                duration_seconds=accepted_delta,
                 last_heartbeat_at=now,
             )
-            added_minutes = bounded // 60
+            added_minutes = accepted_delta // 60
         else:
+            # Never credit more study time than actual wall-clock seconds elapsed since last heartbeat
+            # (with a tiny 2s grace window for network jitter on normal 30s pings).
+            elapsed_seconds = max(0, int((now - session.last_heartbeat_at).total_seconds()))
+            accepted_delta = min(bounded, elapsed_seconds + (2 if elapsed_seconds >= 15 else 0))
             prev_minutes = session.duration_seconds // 60
-            session.duration_seconds += bounded
-            session.last_heartbeat_at = now
-            session.save(update_fields=['duration_seconds', 'last_heartbeat_at'])
+            session.duration_seconds += accepted_delta
+            if accepted_delta > 0:
+                session.last_heartbeat_at = now
+                session.save(update_fields=['duration_seconds', 'last_heartbeat_at'])
             new_minutes = session.duration_seconds // 60
             added_minutes = new_minutes - prev_minutes
 
@@ -374,7 +386,7 @@ def record_study_heartbeat(
 
         # Record at most one STUDY_SESSION activity log per user per UTC day for accurate streaks
         today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
-        if bounded > 0 and not ActivityLog.objects.filter(
+        if accepted_delta > 0 and not ActivityLog.objects.filter(
             user=enrollment.user,
             activity_type=ActivityLog.ActivityType.STUDY_SESSION,
             created_at__gte=today_start,
@@ -392,6 +404,7 @@ def record_study_heartbeat(
     evaluate_and_award_achievements(enrollment.user)
     return {
         'session_id': session.id,
+        'accepted_seconds': accepted_delta,
         'duration_seconds': session.duration_seconds,
         'total_study_time_minutes': enrollment.total_study_time_minutes,
         'streak_days': streak,

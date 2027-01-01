@@ -73,144 +73,145 @@ def recompute_mastery_from_evidence(user, concept: Concept, *, now=None) -> Lear
 
 
 def _recompute_locked_mastery(mastery: LearnerConceptMastery, user, concept: Concept, *, now) -> LearnerConceptMastery:
-    """Compute and save mastery fields while caller holds a row-level lock."""
-    prev_state = mastery.state
-    if True:
-        items = list(
-            MasteryEvidence.objects.filter(user=user, concept=concept).order_by('recorded_at', 'id')
-        )
-        if not items:
-            mastery.state = LearnerConceptMastery.State.NOT_ASSESSED
-            mastery.mastery_score = Decimal('0.00')
-            mastery.confidence = Decimal('0.00')
-            mastery.evidence_count = 0
-            mastery.correct_count = 0
-            mastery.incorrect_count = 0
-            mastery.uncertain_count = 0
-            mastery.contradiction_flag = False
-            mastery.explanation_summary = 'Not assessed yet — complete a diagnostic or quiz.'
-            mastery.save()
-            return mastery
-
-        weighted_num = 0.0
-        weighted_den = 0.0
-        correct = incorrect = uncertain = 0
-        beg_total = beg_correct = adv_total = adv_correct = 0
-        misconceptions: dict[str, int] = {}
-        distinct_sources: set[str] = set()
-        non_diag_count = 0
-
-        for ev in items:
-            age_days = (now - ev.recorded_at).total_seconds() / 86400.0
-            d_weight = DIFFICULTY_WEIGHTS.get((ev.difficulty or 'beginner').lower(), 1.0)
-            q_weight = float(ev.quality_weight or SOURCE_QUALITY_WEIGHTS.get(ev.source_type, 1.0))
-            eff_weight = _recency_decay(age_days) * d_weight * q_weight
-            weighted_den += eff_weight
-            distinct_sources.add(ev.source_type)
-            if ev.source_type != MasteryEvidence.SourceType.DIAGNOSTIC:
-                non_diag_count += 1
-
-            is_beg = (ev.difficulty or '').lower() in ('beginner', 'easy')
-            is_adv = (ev.difficulty or '').lower() in ('advanced', 'difficult', 'hard')
-            if is_beg:
-                beg_total += 1
-            elif is_adv:
-                adv_total += 1
-
-            if ev.outcome == MasteryEvidence.Outcome.CORRECT:
-                weighted_num += eff_weight
-                correct += 1
-                if is_beg:
-                    beg_correct += 1
-                elif is_adv:
-                    adv_correct += 1
-            elif ev.outcome == MasteryEvidence.Outcome.INCORRECT:
-                incorrect += 1
-                tag = str((ev.metadata or {}).get('misconception_tag') or '').strip()[:120]
-                if tag:
-                    misconceptions[tag] = misconceptions.get(tag, 0) + 1
-            else:
-                # Uncertain and unanswered contribute FULL weight to denominator (zero inflation!)
-                uncertain += 1
-
-        total = len(items)
-        raw_score = (weighted_num / weighted_den) * 100.0 if weighted_den > 0 else 0.0
-
-        # Evidence-quantity cap: a single lucky correct item cannot hit 100% mastery
-        if total == 1 and raw_score > 75.0:
-            effective_score = 75.0
-        else:
-            effective_score = raw_score
-
-        contradiction = (
-            beg_total >= 1
-            and adv_total >= 1
-            and (beg_correct / beg_total) < 0.5
-            and (adv_correct / adv_total) >= 0.5
-        )
-
-        # Confidence combines evidence volume, source diversity, uncertainty penalty, and agreement
-        volume_factor = min(1.0, total / 4.0)
-        diversity_bonus = 0.15 if len(distinct_sources) >= 2 else 0.0
-        uncertainty_penalty = 0.35 * (uncertain / total)
-        contra_penalty = 0.25 if contradiction else 0.0
-        confidence = max(0.05, min(1.0, (0.20 + 0.65 * volume_factor + diversity_bonus) - uncertainty_penalty - contra_penalty))
-
-        # Check recent regression (last 2 evidence items)
-        recent_two = items[-2:]
-        recent_incorrect = sum(1 for e in recent_two if e.outcome == MasteryEvidence.Outcome.INCORRECT)
-        last_item = items[-1]
-
-        has_spike_miss = (
-            last_item.outcome == MasteryEvidence.Outcome.INCORRECT
-            and (
-                prev_state in (LearnerConceptMastery.State.MASTERED, LearnerConceptMastery.State.PROFICIENT)
-                or recent_incorrect >= 2
-            )
-        )
-
-        if has_spike_miss and (effective_score < 85.0 or recent_incorrect >= 2):
-            state = LearnerConceptMastery.State.NEEDS_REINFORCEMENT
-        elif (
-            effective_score >= 80.0
-            and confidence >= 0.55
-            and total >= 2
-            and (non_diag_count >= 1 or total >= 3)
-            and not contradiction
-        ):
-            state = LearnerConceptMastery.State.MASTERED
-        elif effective_score >= 70.0 and confidence >= 0.45 and not contradiction:
-            state = LearnerConceptMastery.State.PROFICIENT
-        elif effective_score >= 45.0 or (correct >= 1 and total == 1):
-            state = LearnerConceptMastery.State.DEVELOPING
-        else:
-            state = LearnerConceptMastery.State.ATTEMPTED
-
-        # Lightweight spaced-repetition review ladder (SM-2-inspired, heuristic)
-        prev_interval = mastery.interval_days or 1
-        if state == LearnerConceptMastery.State.MASTERED:
-            idx = min(len(REVIEW_LADDER_DAYS) - 1, next((i for i, d in enumerate(REVIEW_LADDER_DAYS) if d > prev_interval), len(REVIEW_LADDER_DAYS) - 1))
-            interval = REVIEW_LADDER_DAYS[idx]
-        elif state == LearnerConceptMastery.State.PROFICIENT:
-            interval = 3
-        else:
-            interval = 1
-
-        mastery.state = state
-        mastery.mastery_score = Decimal(f'{round(effective_score, 2):.2f}')
-        mastery.confidence = Decimal(f'{round(confidence, 2):.2f}')
-        mastery.evidence_count = total
-        mastery.correct_count = correct
-        mastery.incorrect_count = incorrect
-        mastery.uncertain_count = uncertain
-        mastery.contradiction_flag = contradiction
-        mastery.misconception_counts = misconceptions
-        mastery.interval_days = interval
-        mastery.last_assessed_at = last_item.recorded_at
-        mastery.next_review_at = now + timedelta(days=interval)
-        mastery.explanation_summary = build_mastery_explanation(mastery, raw_score=raw_score)
+    """Pure deterministic mastery computation derived strictly from immutable MasteryEvidence (IND-09)."""
+    items = list(
+        MasteryEvidence.objects.filter(user=user, concept=concept).order_by('recorded_at', 'id')
+    )
+    if not items:
+        mastery.state = LearnerConceptMastery.State.NOT_ASSESSED
+        mastery.mastery_score = Decimal('0.00')
+        mastery.confidence = Decimal('0.00')
+        mastery.evidence_count = 0
+        mastery.correct_count = 0
+        mastery.incorrect_count = 0
+        mastery.uncertain_count = 0
+        mastery.contradiction_flag = False
+        mastery.interval_days = 1
+        mastery.next_review_at = None
+        mastery.last_assessed_at = None
+        mastery.explanation_summary = 'Not assessed yet — complete a diagnostic or quiz.'
         mastery.save()
         return mastery
+
+    weighted_num = 0.0
+    weighted_den = 0.0
+    correct = incorrect = uncertain = 0
+    beg_total = beg_correct = adv_total = adv_correct = 0
+    misconceptions: dict[str, int] = {}
+    distinct_sources: set[str] = set()
+    non_diag_count = 0
+
+    for ev in items:
+        age_days = (now - ev.recorded_at).total_seconds() / 86400.0
+        d_weight = DIFFICULTY_WEIGHTS.get((ev.difficulty or 'beginner').lower(), 1.0)
+        q_weight = float(ev.quality_weight or SOURCE_QUALITY_WEIGHTS.get(ev.source_type, 1.0))
+        eff_weight = _recency_decay(age_days) * d_weight * q_weight
+        weighted_den += eff_weight
+        distinct_sources.add(ev.source_type)
+        if ev.source_type != MasteryEvidence.SourceType.DIAGNOSTIC:
+            non_diag_count += 1
+
+        is_beg = (ev.difficulty or '').lower() in ('beginner', 'easy')
+        is_adv = (ev.difficulty or '').lower() in ('advanced', 'difficult', 'hard')
+        if is_beg:
+            beg_total += 1
+        elif is_adv:
+            adv_total += 1
+
+        if ev.outcome == MasteryEvidence.Outcome.CORRECT:
+            weighted_num += eff_weight
+            correct += 1
+            if is_beg:
+                beg_correct += 1
+            elif is_adv:
+                adv_correct += 1
+        elif ev.outcome == MasteryEvidence.Outcome.INCORRECT:
+            incorrect += 1
+            tag = str((ev.metadata or {}).get('misconception_tag') or '').strip()[:120]
+            if tag:
+                misconceptions[tag] = misconceptions.get(tag, 0) + 1
+        else:
+            uncertain += 1
+
+    total = len(items)
+    raw_score = (weighted_num / weighted_den) * 100.0 if weighted_den > 0 else 0.0
+    effective_score = 75.0 if (total == 1 and raw_score > 75.0) else raw_score
+
+    contradiction = (
+        beg_total >= 1
+        and adv_total >= 1
+        and (beg_correct / beg_total) < 0.5
+        and (adv_correct / adv_total) >= 0.5
+    )
+
+    volume_factor = min(1.0, total / 4.0)
+    diversity_bonus = 0.15 if len(distinct_sources) >= 2 else 0.0
+    uncertainty_penalty = 0.35 * (uncertain / total)
+    contra_penalty = 0.25 if contradiction else 0.0
+    confidence = max(0.05, min(1.0, (0.20 + 0.65 * volume_factor + diversity_bonus) - uncertainty_penalty - contra_penalty))
+
+    # Pure sequence-derived regression check: NEVER reads prior stored mastery.state!
+    # Look at prefix items[:-1] directly to determine whether the learner had previously reached
+    # mastered/proficient performance before the latest miss.
+    prior_items = items[:-1]
+    prior_correct = sum(1 for e in prior_items if e.outcome == MasteryEvidence.Outcome.CORRECT)
+    prior_score = (prior_correct / len(prior_items)) * 100.0 if prior_items else 0.0
+    had_strong_prior = len(prior_items) >= 2 and prior_score >= 70.0
+    recent_incorrect = sum(1 for e in items[-2:] if e.outcome == MasteryEvidence.Outcome.INCORRECT)
+    last_item = items[-1]
+
+    has_spike_miss = (
+        last_item.outcome == MasteryEvidence.Outcome.INCORRECT
+        and (had_strong_prior or recent_incorrect >= 2)
+    )
+
+    if has_spike_miss and (effective_score < 85.0 or recent_incorrect >= 2):
+        state = LearnerConceptMastery.State.NEEDS_REINFORCEMENT
+    elif (
+        effective_score >= 80.0
+        and confidence >= 0.55
+        and total >= 2
+        and (non_diag_count >= 1 or total >= 3)
+        and not contradiction
+    ):
+        state = LearnerConceptMastery.State.MASTERED
+    elif effective_score >= 70.0 and confidence >= 0.45 and not contradiction:
+        state = LearnerConceptMastery.State.PROFICIENT
+    elif effective_score >= 45.0 or (correct >= 1 and total == 1):
+        state = LearnerConceptMastery.State.DEVELOPING
+    else:
+        state = LearnerConceptMastery.State.ATTEMPTED
+
+    # Pure deterministic review interval from consecutive trailing correct streak (not stored prev_interval!).
+    trailing_correct = 0
+    for ev in reversed(items):
+        if ev.outcome == MasteryEvidence.Outcome.CORRECT:
+            trailing_correct += 1
+        else:
+            break
+    if state == LearnerConceptMastery.State.MASTERED:
+        ladder_idx = min(len(REVIEW_LADDER_DAYS) - 1, max(0, trailing_correct - 1))
+        interval = REVIEW_LADDER_DAYS[ladder_idx]
+    elif state == LearnerConceptMastery.State.PROFICIENT:
+        interval = 3
+    else:
+        interval = 1
+
+    mastery.state = state
+    mastery.mastery_score = Decimal(f'{round(effective_score, 2):.2f}')
+    mastery.confidence = Decimal(f'{round(confidence, 2):.2f}')
+    mastery.evidence_count = total
+    mastery.correct_count = correct
+    mastery.incorrect_count = incorrect
+    mastery.uncertain_count = uncertain
+    mastery.contradiction_flag = contradiction
+    mastery.misconception_counts = misconceptions
+    mastery.interval_days = interval
+    mastery.last_assessed_at = last_item.recorded_at
+    mastery.next_review_at = now + timedelta(days=interval)
+    mastery.explanation_summary = build_mastery_explanation(mastery, raw_score=raw_score)
+    mastery.save()
+    return mastery
 
 
 def build_mastery_explanation(mastery: LearnerConceptMastery, *, raw_score: float | None = None) -> str:

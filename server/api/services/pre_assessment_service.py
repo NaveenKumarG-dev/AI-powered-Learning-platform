@@ -185,9 +185,15 @@ class PreKnowledgeAssessment:
         else:
             knowledge_level = 'Advanced'
 
-        # Avoid jumping straight to Advanced on a low-confidence diagnosis (lucky guesses or contradictions).
-        if knowledge_level == 'Advanced' and confidence == 'low':
+        # Avoid skipping foundational modules on low-confidence or contradictory diagnoses
+        # (e.g., 50% "I'm not sure" + lucky guesses, or missing ALL beginner prerequisite items).
+        missed_all_prerequisites = beg_total >= 1 and beg_correct == 0
+        if knowledge_level == 'Advanced' and (confidence == 'low' or missed_all_prerequisites):
             knowledge_level = 'Intermediate'
+        if knowledge_level == 'Intermediate' and (confidence == 'low' and (contradiction or dont_know_ratio >= 0.5 or missed_all_prerequisites)):
+            knowledge_level = 'Basic'
+        if missed_all_prerequisites and dont_know_ratio >= 0.5 and knowledge_level not in ('None', 'Basic'):
+            knowledge_level = 'Basic'
 
         return AssessmentResult(
             course_name=course_name,

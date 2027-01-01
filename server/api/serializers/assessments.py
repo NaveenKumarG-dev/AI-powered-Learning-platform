@@ -93,6 +93,7 @@ class TopicQuizEvaluateRequestSerializer(serializers.Serializer):
     enrollment_id = serializers.IntegerField(min_value=1)
     module_id = serializers.IntegerField(min_value=1, max_value=50)
     lesson_id = serializers.IntegerField(min_value=1, required=False, allow_null=True)
+    quiz_session_id = serializers.UUIDField(required=False, allow_null=True)
     question_ids = serializers.ListField(child=serializers.IntegerField(min_value=1), min_length=1, max_length=20)
     answers = serializers.ListField(child=serializers.CharField(max_length=500), min_length=1, max_length=20)
 

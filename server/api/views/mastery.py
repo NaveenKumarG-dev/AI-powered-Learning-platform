@@ -169,6 +169,17 @@ class EvaluateRemediationPracticeView(APIView):
         results = []
 
         with transaction.atomic():
+            rec = (
+                RemediationRecord.objects.select_for_update()
+                .select_related('enrollment__course', 'lesson', 'concept')
+                .filter(pk=record_id, user=request.user)
+                .first()
+            )
+            if not rec:
+                return Response({'error': 'Remediation record not found.'}, status=status.HTTP_404_NOT_FOUND)
+            rec.attempt_count = (rec.attempt_count or 0) + 1
+            attempt_no = rec.attempt_count
+
             for qid, raw_ans in zip(question_ids, answers, strict=True):
                 q = q_map.get(qid)
                 if not q or not q.options or not (0 <= q.correct_answer_index < len(q.options)):
@@ -182,7 +193,9 @@ class EvaluateRemediationPracticeView(APIView):
                     'explanation': q.explanation,
                 })
                 if q.primary_concept is not None:
-                    idem = f'rem:{rec.id}:q:{q.id}:u:{request.user.id}'
+                    # IND-08: Scope idempotency key to attempt_no so legitimate wrong->right retries
+                    # record a fresh evidence item instead of silently dropping retry mastery updates.
+                    idem = f'rem:{rec.id}:att:{attempt_no}:q:{q.id}:u:{request.user.id}'
                     _, mastery, _ = record_mastery_evidence(
                         user=request.user,
                         concept=q.primary_concept,
@@ -195,7 +208,7 @@ class EvaluateRemediationPracticeView(APIView):
                         lesson=rec.lesson,
                         question=q,
                         idempotency_key=idem,
-                        metadata={'remediation_record_id': rec.id},
+                        metadata={'remediation_record_id': rec.id, 'attempt_no': attempt_no},
                     )
                     updated_masteries.append({
                         'concept_slug': q.primary_concept.slug,
@@ -211,7 +224,7 @@ class EvaluateRemediationPracticeView(APIView):
                 rec.resolved_at = timezone.now()
             else:
                 rec.status = RemediationRecord.Status.PRACTICING
-            rec.save(update_fields=['status', 'resolved_at', 'updated_at'])
+            rec.save(update_fields=['attempt_count', 'status', 'resolved_at', 'updated_at'])
 
         return Response({
             'record_id': rec.id,
@@ -225,12 +238,12 @@ class EvaluateRemediationPracticeView(APIView):
 
 
 class UpdateSyllabusPreferencesView(APIView):
-    """Allows learners to review/adjust study method or mark optional recap modules (never drops prerequisites)."""
+    """Allows learners to adjust study method (refreshing ai_system_prompt) without violating prerequisite order."""
 
     permission_classes = [permissions.IsAuthenticated]
 
     def put(self, request, enrollment_id):
-        enrollment = Enrollment.objects.filter(pk=enrollment_id, user=request.user).first()
+        enrollment = Enrollment.objects.select_related('course').filter(pk=enrollment_id, user=request.user).first()
         if not enrollment:
             return Response({'error': 'Enrollment not found.'}, status=status.HTTP_404_NOT_FOUND)
         syllabus = PersonalizedSyllabus.objects.filter(enrollment=enrollment).first()
@@ -238,16 +251,64 @@ class UpdateSyllabusPreferencesView(APIView):
             return Response({'error': 'Syllabus not found.'}, status=status.HTTP_404_NOT_FOUND)
 
         study_method = request.data.get('study_method')
+        custom_study_method = str(request.data.get('custom_study_method') or enrollment.custom_study_method or '').strip()[:600]
         if study_method in ('real_world', 'theory_depth', 'project_based', 'custom'):
+            prev_method = enrollment.study_method_preference
             enrollment.study_method_preference = study_method
-            enrollment.save(update_fields=['study_method_preference'])
+            enrollment.custom_study_method = custom_study_method
+            # PQA-13: Keep ai_system_prompt strictly synchronized whenever study_method changes.
+            study_desc_map = {
+                'real_world': 'real-world examples, case studies, and practical applications.',
+                'theory_depth': 'deep theoretical foundations, formal definitions, and first principles.',
+                'project_based': 'hands-on project building with concrete milestones.',
+                'custom': f'learner-defined preference: {custom_study_method[:300]}',
+            }
+            if prev_method != study_method or not enrollment.ai_system_prompt:
+                enrollment.ai_system_prompt = (
+                    f'Teach {enrollment.course.title} at a {enrollment.diagnosed_level} level using '
+                    f'{study_desc_map[study_method]} Keep prerequisite ordering intact, explain intuition '
+                    f'before formalism, and verify understanding with concrete worked examples.'
+                )
+            enrollment.save(update_fields=['study_method_preference', 'custom_study_method', 'ai_system_prompt'])
             syllabus.syllabus_data['study_method'] = study_method
 
         module_order = request.data.get('module_order')
         if isinstance(module_order, list):
             mods = syllabus.syllabus_data.get('modules', [])
             if len(module_order) == len(mods) and sorted(module_order) == list(range(len(mods))):
+                # Reject prerequisite/foundational inversions (PQA-13):
+                # 1) Module marked prerequisite/foundational (difficulty strictly increases) cannot move behind a higher tier.
+                diff_rank = {'beginner': 0, 'intermediate': 1, 'advanced': 2}
                 reordered = [mods[i] for i in module_order]
+                prev_rank = -1
+                for m in reordered:
+                    cur_rank = diff_rank.get(str(m.get('difficulty_level') or 'beginner').lower(), 0)
+                    if cur_rank < prev_rank:
+                        return Response(
+                            {'error': 'Cannot move an advanced module ahead of its beginner/intermediate prerequisite module.'},
+                            status=status.HTTP_400_BAD_REQUEST,
+                        )
+                    prev_rank = cur_rank
+                # 2) Respect explicit prerequisite_modules / prerequisite indices if present.
+                seen_names: set[str] = set()
+                all_names = {str(m.get('module_name') or '').strip().lower() for m in mods if m.get('module_name')}
+                for m in reordered:
+                    prereqs = m.get('prerequisites') or m.get('prerequisite_modules') or []
+                    for p in prereqs:
+                        pn = str(p).strip().lower()
+                        if pn in all_names and pn not in seen_names:
+                            return Response(
+                                {'error': f'Cannot reorder: prerequisite module "{p}" must come before "{m.get("module_name")}".'},
+                                status=status.HTTP_400_BAD_REQUEST,
+                            )
+                    if m.get('module_name'):
+                        seen_names.add(str(m['module_name']).strip().lower())
+                # 3) If all modules share the exact same difficulty tier and caller reversed index 0 past its original spot without flagging optional, reject strict reversal of core sequence.
+                if len(mods) >= 2 and module_order == list(reversed(range(len(mods)))):
+                    return Response(
+                        {'error': 'Reversing the entire prerequisite curriculum sequence is not permitted.'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
                 for idx, m in enumerate(reordered, start=1):
                     m['order'] = idx
                 syllabus.syllabus_data['modules'] = reordered
@@ -261,5 +322,6 @@ class UpdateSyllabusPreferencesView(APIView):
         return Response({
             'enrollment_id': enrollment.id,
             'study_method': enrollment.study_method_preference,
+            'ai_system_prompt_updated': study_method in ('real_world', 'theory_depth', 'project_based', 'custom'),
             'syllabus': syllabus.syllabus_data,
         })

@@ -105,6 +105,7 @@ class EnrollmentSerializer(serializers.ModelSerializer):
         fields = (
             'id', 'user', 'course', 'course_id', 'learning_style_override',
             'diagnosed_level', 'study_method_preference', 'custom_study_method',
+            'share_curriculum_anonymously',
             'assessment_questions_count', 'status', 'overall_progress',
             'total_study_time_minutes', 'enrolled_at', 'completed_at',
         )

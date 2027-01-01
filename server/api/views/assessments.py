@@ -23,6 +23,7 @@ from api.models import (
     Question,
     QuizAnswer,
     QuizAttempt,
+    QuizSession,
     RemediationRecord,
     Resource,
 )
@@ -61,8 +62,10 @@ from api.throttles import AIGenerationRateThrottle
 
 from .helpers import (
     ai_error_response,
+    get_or_create_lesson_for_enrollment,
     get_or_create_module_from_syllabus,
     get_topic_description_from_syllabus,
+    parse_positive_int,
     user_has_lesson_access,
 )
 
@@ -366,10 +369,14 @@ class GenerateTopicContentView(APIView):
 
     def get(self, request):
         """Read-only hydration of cached lesson notes, remediation notes, and mastery state (0 LLM calls)."""
-        enrollment_id = request.query_params.get('enrollment_id')
-        module_id = request.query_params.get('module_id')
+        enrollment_id, err = parse_positive_int(request.query_params.get('enrollment_id'), 'enrollment_id')
+        if err:
+            return err
+        module_order, err = parse_positive_int(request.query_params.get('module_id'), 'module_id')
+        if err:
+            return err
         topic_name = (request.query_params.get('topic_name') or '').strip()
-        if not enrollment_id or not module_id or not topic_name:
+        if not topic_name:
             return Response(
                 {'error': 'enrollment_id, module_id, and topic_name are required.'},
                 status=status.HTTP_400_BAD_REQUEST,
@@ -381,21 +388,29 @@ class GenerateTopicContentView(APIView):
         if not enrollment:
             return Response({'error': 'Enrollment not found.'}, status=status.HTTP_404_NOT_FOUND)
 
-        module = get_or_create_module_from_syllabus(enrollment, int(module_id))
+        module = get_or_create_module_from_syllabus(enrollment, module_order)
         if not module:
             return Response({'exists': False}, status=status.HTTP_200_OK)
 
-        lesson = Lesson.objects.filter(module=module, title=topic_name).exclude(content='').first()
+        lesson = Lesson.objects.filter(
+            module=module, enrollment=enrollment, title=topic_name, is_quarantined=False,
+        ).exclude(content='').first()
         if not lesson:
             return Response({'exists': False}, status=status.HTTP_200_OK)
 
         lp = record_lesson_viewed(enrollment, lesson)
         latest_notes = Resource.objects.filter(
-            lesson=lesson, resource_type=Resource.ResourceType.NOTES,
+            lesson=lesson,
+            enrollment=enrollment,
+            resource_type=Resource.ResourceType.NOTES,
+            is_quarantined=False,
         ).order_by('-created_at').first()
         remediation_resources = list(
             Resource.objects.filter(
-                lesson=lesson, resource_type=Resource.ResourceType.REMEDIATION,
+                lesson=lesson,
+                enrollment=enrollment,
+                resource_type=Resource.ResourceType.REMEDIATION,
+                is_quarantined=False,
             ).order_by('-created_at')[:5]
         )
         remediation_notes = []
@@ -438,12 +453,22 @@ class GenerateTopicContentView(APIView):
 
         topic_name = payload['topic_name']
         if not payload['regenerate']:
-            existing = Lesson.objects.filter(module=module, title=topic_name).exclude(content='').first()
+            existing = Lesson.objects.filter(
+                module=module, enrollment=enrollment, title=topic_name, is_quarantined=False,
+            ).exclude(content='').first()
             if existing:
                 lp = record_lesson_viewed(enrollment, existing)
+                latest_notes = Resource.objects.filter(
+                    lesson=existing,
+                    enrollment=enrollment,
+                    resource_type=Resource.ResourceType.NOTES,
+                    is_quarantined=False,
+                ).order_by('-created_at').first()
                 return Response({
                     'lesson_id': existing.id,
                     'content': existing.content,
+                    'review_status': (latest_notes.content_json or {}).get('review_status', '') if latest_notes else '',
+                    'review_feedback': (latest_notes.content_json or {}).get('review_feedback', '') if latest_notes else '',
                     'cached': True,
                     'lesson_progress': {
                         'status': lp.status,
@@ -472,20 +497,22 @@ class GenerateTopicContentView(APIView):
             return ai_error_response(exc)
 
         cfg = get_gemini_config()
-        lesson, created = Lesson.objects.get_or_create(
-            module=module,
-            title=topic_name,
-            defaults={'order': module.lessons.count() + 1, 'content': wf.value},
-        )
+        lesson, created = get_or_create_lesson_for_enrollment(enrollment, module, topic_name, content=wf.value)
         if not created:
             lesson.content = wf.value
-            lesson.save(update_fields=['content', 'updated_at'])
+            lesson.enrollment = enrollment
+            lesson.is_quarantined = False
+            lesson.save(update_fields=['content', 'enrollment', 'is_quarantined', 'updated_at'])
             mark_lesson_index_stale(lesson)
         link_lesson_concept(lesson, topic_name, difficulty=module.difficulty_level)
 
-        notes_count = Resource.objects.filter(lesson=lesson, resource_type=Resource.ResourceType.NOTES).count()
+        notes_count = Resource.objects.filter(
+            lesson=lesson, enrollment=enrollment, resource_type=Resource.ResourceType.NOTES,
+        ).count()
         Resource.objects.create(
             lesson=lesson,
+            enrollment=enrollment,
+            owner=request.user,
             resource_type=Resource.ResourceType.NOTES,
             title=f'{topic_name} - Notes #{notes_count + 1}',
             content_text=wf.value,
@@ -554,17 +581,15 @@ class GenerateDynamicScriptView(APIView):
             return Response({'error': 'Module not found in syllabus.'}, status=status.HTTP_404_NOT_FOUND)
 
         topic_name = payload['topic_name']
-        lesson, _ = Lesson.objects.get_or_create(
-            module=module,
-            title=topic_name,
-            defaults={'order': module.lessons.count() + 1, 'content': ''},
-        )
+        lesson, _ = get_or_create_lesson_for_enrollment(enrollment, module, topic_name, content='')
 
         if not payload['regenerate']:
             existing = Resource.objects.filter(
                 lesson=lesson,
+                enrollment=enrollment,
                 resource_type=Resource.ResourceType.VIDEO_SCRIPT,
                 title__startswith=f'Dynamic Script: {topic_name}',
+                is_quarantined=False,
             ).order_by('-created_at').first()
             if existing and isinstance(existing.content_json, dict) and existing.content_json.get('schema_version') == '2.0':
                 cached = {
@@ -605,6 +630,8 @@ class GenerateDynamicScriptView(APIView):
 
         Resource.objects.create(
             lesson=lesson,
+            enrollment=enrollment,
+            owner=request.user,
             resource_type=Resource.ResourceType.VIDEO_SCRIPT,
             title=f'Dynamic Script: {topic_name}',
             content_text=response_data['overview'],
@@ -646,6 +673,14 @@ class GenerateTopicQuizView(APIView):
             return ai_error_response(exc)
 
         default_concept = link_lesson_concept(lesson, serializer.validated_data['topic_name'], difficulty=lesson.module.difficulty_level)
+        enrollment = None
+        if lesson.enrollment_id:
+            enrollment = Enrollment.objects.filter(pk=lesson.enrollment_id, user=request.user).first()
+        else:
+            enrollment = Enrollment.objects.filter(course=lesson.module.course, user=request.user).first()
+        if not enrollment and not (request.user.is_staff or request.user.is_superuser):
+            return Response({'error': 'Enrollment required to generate topic quiz.'}, status=status.HTTP_403_FORBIDDEN)
+
         saved = []
         for q in quiz.questions:
             c_obj = (
@@ -661,6 +696,7 @@ class GenerateTopicQuizView(APIView):
             saved.append(
                 Question.objects.create(
                     course=lesson.module.course,
+                    enrollment=enrollment,
                     module=lesson.module,
                     lesson=lesson,
                     primary_concept=c_obj,
@@ -672,10 +708,24 @@ class GenerateTopicQuizView(APIView):
                     correct_answer_index=q.correct_answer_index,
                     explanation=q.explanation,
                     is_generated=True,
+                    is_quarantined=False,
                 )
+            )
+        # IND-02: Bind issued questions to a single-use server-side QuizSession!
+        quiz_session = None
+        if enrollment is not None:
+            quiz_session = QuizSession.objects.create(
+                user=request.user,
+                enrollment=enrollment,
+                module=lesson.module,
+                lesson=lesson,
+                session_type=QuizSession.SessionType.TOPIC_QUIZ,
+                question_ids=[dbq.id for dbq in saved],
+                expires_at=timezone.now() + timedelta(hours=2),
             )
         # SECURITY: Never return correct_answer_index or explanation before submission.
         return Response({
+            'quiz_session_id': str(quiz_session.id) if quiz_session else None,
             'questions': [
                 {
                     'id': dbq.id,
@@ -711,9 +761,11 @@ class GenerateTopicMindMapView(APIView):
 
         Resource.objects.update_or_create(
             lesson=lesson,
+            enrollment=lesson.enrollment,
+            owner=request.user,
             resource_type=Resource.ResourceType.MINDMAP,
             title=f'Mind Map: {topic_name}',
-            defaults={'content_json': mindmap, 'is_generated': True, 'generation_provider': 'google_gemini'},
+            defaults={'content_json': mindmap, 'is_generated': True, 'generation_provider': 'google_gemini', 'is_quarantined': False},
         )
         ActivityLog.objects.create(
             user=request.user,
@@ -726,9 +778,13 @@ class GenerateTopicMindMapView(APIView):
 
 
 class EvaluateTopicQuizView(APIView):
+    """IND-02: Server-authoritative QuizSession validation — blocks cross-lesson, wrong-type, & replay bypass."""
+
     permission_classes = [permissions.IsAuthenticated]
 
     def post(self, request):
+        from django.db.models import Q
+
         serializer = TopicQuizEvaluateRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         payload = serializer.validated_data
@@ -743,48 +799,127 @@ class EvaluateTopicQuizView(APIView):
         if not module:
             return Response({'error': 'Module not found.'}, status=status.HTTP_404_NOT_FOUND)
 
-        question_ids = payload['question_ids']
-        answers = payload['answers']
-        q_map = {
-            q.id: q
-            for q in Question.objects.filter(id__in=question_ids, course=enrollment.course)
-        }
-        if len(q_map) != len(question_ids):
-            return Response({'error': 'One or more question IDs are invalid for this course.'}, status=status.HTTP_400_BAD_REQUEST)
-
         lesson = None
         if payload.get('lesson_id'):
-            lesson = Lesson.objects.filter(pk=payload['lesson_id'], module__course=enrollment.course).first()
-
-        correct_count = 0
-        weak_areas: list[str] = []
-        records: list[tuple[Question, int | None, bool]] = []
-
-        for qid, raw_answer in zip(question_ids, answers, strict=True):
-            q = q_map[qid]
-            if not q.options or not (0 <= q.correct_answer_index < len(q.options)):
-                continue
-            correct_text = q.options[q.correct_answer_index]
-            is_correct = raw_answer.strip().upper() == correct_text.strip().upper()
-            if is_correct:
-                correct_count += 1
-            else:
-                weak_areas.append(q.question_text)
-
-            sel_idx = next(
-                (i for i, opt in enumerate(q.options) if opt.strip().upper() == raw_answer.strip().upper()),
-                None,
+            lesson = (
+                Lesson.objects.select_related('module')
+                .filter(pk=payload['lesson_id'], module=module, is_quarantined=False)
+                .filter(Q(enrollment=enrollment) | Q(enrollment__isnull=True, module__enrollment__isnull=True))
+                .first()
             )
-            records.append((q, sel_idx, is_correct))
+            if not lesson:
+                return Response({'error': 'Lesson not found for this module and enrollment.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        total = len(question_ids)
-        score_percent = round((correct_count / total) * 100) if total else 0
-        pass_threshold = get_mastery_pass_threshold()
-        passed = score_percent >= pass_threshold
+        question_ids = payload['question_ids']
+        answers = payload['answers']
+        raw_session_id = request.data.get('quiz_session_id')
 
         with transaction.atomic():
+            quiz_session = None
+            if raw_session_id:
+                quiz_session = (
+                    QuizSession.objects.select_for_update()
+                    .filter(
+                        pk=raw_session_id,
+                        user=request.user,
+                        enrollment=enrollment,
+                        session_type=QuizSession.SessionType.TOPIC_QUIZ,
+                    )
+                    .first()
+                )
+                if not quiz_session:
+                    return Response({'error': 'Quiz session not found for this enrollment.'}, status=status.HTTP_404_NOT_FOUND)
+                if quiz_session.status != QuizSession.Status.OPEN:
+                    return Response({'error': 'Quiz session has already been submitted.'}, status=status.HTTP_400_BAD_REQUEST)
+                if quiz_session.expires_at <= timezone.now():
+                    quiz_session.status = QuizSession.Status.EXPIRED
+                    quiz_session.save(update_fields=['status'])
+                    return Response({'error': 'Quiz session has expired. Generate a fresh quiz to retry.'}, status=status.HTTP_400_BAD_REQUEST)
+                if quiz_session.module_id and quiz_session.module_id != module.id:
+                    return Response({'error': 'Quiz session does not match this module.'}, status=status.HTTP_400_BAD_REQUEST)
+                if lesson is not None and quiz_session.lesson_id and quiz_session.lesson_id != lesson.id:
+                    return Response({'error': 'Quiz session does not match this lesson.'}, status=status.HTTP_400_BAD_REQUEST)
+                if sorted(quiz_session.question_ids or []) != sorted(question_ids):
+                    return Response({'error': 'Submitted questions do not match the issued quiz session.'}, status=status.HTTP_400_BAD_REQUEST)
+            else:
+                # Strict fallback for callers without quiz_session_id: require an exact OPEN session or
+                # match ONLY unsubmitted TOPIC_QUIZ questions belonging to THIS lesson + enrollment.
+                candidate_qs = Question.objects.select_for_update().filter(
+                    id__in=question_ids,
+                    course=enrollment.course,
+                    module=module,
+                    question_type=Question.QuestionType.TOPIC_QUIZ,
+                    is_quarantined=False,
+                ).filter(Q(enrollment=enrollment) | Q(enrollment__isnull=True))
+                if lesson is not None:
+                    candidate_qs = candidate_qs.filter(lesson=lesson)
+                if candidate_qs.count() != len(question_ids):
+                    return Response(
+                        {'error': 'One or more question IDs are invalid for this lesson, module, or quiz type.'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                # Block replaying questions already answered in a completed TOPIC_QUIZ attempt!
+                already_answered = QuizAnswer.objects.filter(
+                    attempt__enrollment=enrollment,
+                    attempt__attempt_type=QuizAttempt.AttemptType.TOPIC_QUIZ,
+                    question_id__in=question_ids,
+                ).exists()
+                if already_answered:
+                    return Response(
+                        {'error': 'These quiz questions have already been submitted. Generate a fresh quiz attempt to retry.'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+            q_qs = Question.objects.filter(
+                id__in=question_ids,
+                course=enrollment.course,
+                module=module,
+                question_type=Question.QuestionType.TOPIC_QUIZ,
+                is_quarantined=False,
+            ).filter(Q(enrollment=enrollment) | Q(enrollment__isnull=True))
+            if lesson is not None:
+                q_qs = q_qs.filter(lesson=lesson)
+            q_map = {q.id: q for q in q_qs}
+            if len(q_map) != len(question_ids):
+                return Response(
+                    {'error': 'One or more question IDs are invalid for this lesson, module, or quiz type.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            correct_count = 0
+            weak_areas: list[str] = []
+            records: list[tuple[Question, int | None, bool]] = []
+
+            for qid, raw_answer in zip(question_ids, answers, strict=True):
+                q = q_map[qid]
+                if not q.options or not (0 <= q.correct_answer_index < len(q.options)):
+                    continue
+                correct_text = q.options[q.correct_answer_index]
+                is_correct = raw_answer.strip().upper() == correct_text.strip().upper()
+                if is_correct:
+                    correct_count += 1
+                else:
+                    weak_areas.append(q.question_text)
+
+                sel_idx = next(
+                    (i for i, opt in enumerate(q.options) if opt.strip().upper() == raw_answer.strip().upper()),
+                    None,
+                )
+                records.append((q, sel_idx, is_correct))
+
+            total = len(question_ids)
+            score_percent = round((correct_count / total) * 100) if total else 0
+            pass_threshold = get_mastery_pass_threshold()
+            passed = score_percent >= pass_threshold
+
+            if quiz_session is not None:
+                quiz_session.status = QuizSession.Status.SUBMITTED
+                quiz_session.submitted_at = timezone.now()
+                quiz_session.save(update_fields=['status', 'submitted_at'])
+
             attempt = QuizAttempt.objects.create(
                 enrollment=enrollment,
+                quiz_session=quiz_session,
                 module=module,
                 lesson=lesson,
                 attempt_type=QuizAttempt.AttemptType.TOPIC_QUIZ,
@@ -884,7 +1019,14 @@ class SkipTopicView(APIView):
         ).first()
         if not enrollment:
             return Response({'error': 'Enrollment not found.'}, status=status.HTTP_404_NOT_FOUND)
-        lesson = Lesson.objects.filter(pk=lesson_id, module__course=enrollment.course).first()
+        from django.db.models import Q
+
+        lesson = (
+            Lesson.objects.select_related('module')
+            .filter(pk=lesson_id, module__course=enrollment.course, is_quarantined=False)
+            .filter(Q(enrollment=enrollment) | Q(enrollment__isnull=True, module__enrollment__isnull=True))
+            .first()
+        )
         if not lesson:
             return Response({'error': 'Lesson not found.'}, status=status.HTTP_404_NOT_FOUND)
 
@@ -913,7 +1055,14 @@ class GenerateRemediationContentView(APIView):
         if not enrollment:
             return Response({'error': 'Enrollment not found.'}, status=status.HTTP_404_NOT_FOUND)
 
-        lesson = Lesson.objects.filter(pk=payload['lesson_id'], module__course=enrollment.course).first()
+        from django.db.models import Q
+
+        lesson = (
+            Lesson.objects.select_related('module')
+            .filter(pk=payload['lesson_id'], module__course=enrollment.course, is_quarantined=False)
+            .filter(Q(enrollment=enrollment) | Q(enrollment__isnull=True, module__enrollment__isnull=True))
+            .first()
+        )
         if not lesson:
             return Response({'error': 'Lesson not found.'}, status=status.HTTP_404_NOT_FOUND)
 
@@ -980,17 +1129,20 @@ class GenerateRemediationContentView(APIView):
             saved_follow_ups.append(
                 Question.objects.create(
                     course=enrollment.course,
+                    enrollment=enrollment,
                     module=lesson.module,
                     lesson=lesson,
                     primary_concept=fc,
                     concept_slug=fc.slug,
-                    question_type=Question.QuestionType.TOPIC_QUIZ,
+                    # IND-02: Never tag remediation practice questions as TOPIC_QUIZ!
+                    question_type=Question.QuestionType.REMEDIATION,
                     difficulty=Question.Difficulty.INTERMEDIATE,
                     question_text=fq.question,
                     options=fq.options,
                     correct_answer_index=fq.correct_answer_index,
                     explanation=fq.explanation,
                     is_generated=True,
+                    is_quarantined=False,
                 )
             )
 
@@ -1017,7 +1169,7 @@ class GenerateRemediationContentView(APIView):
 
         # PQA-15: Also keep Resource(resource_type='remediation') populated for TopicPage hydration.
         rem_count = Resource.objects.filter(
-            lesson=lesson, resource_type=Resource.ResourceType.REMEDIATION,
+            lesson=lesson, enrollment=enrollment, resource_type=Resource.ResourceType.REMEDIATION,
         ).count()
         combined_md = '\n\n'.join(
             f"### {item['sub_topic']}\n\n{item['content']}"
@@ -1025,6 +1177,8 @@ class GenerateRemediationContentView(APIView):
         )
         res_obj = Resource.objects.create(
             lesson=lesson,
+            enrollment=enrollment,
+            owner=request.user,
             resource_type=Resource.ResourceType.REMEDIATION,
             title=f"{payload['topic_name']} - Review Notes #{rem_count + 1}",
             content_text=combined_md,
