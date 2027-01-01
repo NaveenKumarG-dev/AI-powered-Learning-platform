@@ -8,6 +8,7 @@ When users search for broad topics like "AI & ML", they'll be shown individual s
 
 from django.core.management.base import BaseCommand
 from api.models import Course
+from api.services.concept_service import add_prerequisite, link_course_concepts, resolve_or_create_concept
 
 
 class Command(BaseCommand):
@@ -69,6 +70,38 @@ class Command(BaseCommand):
                 'category': 'cloud',
                 'is_sub_topic': False,
                 'thumbnail': 'https://images.unsplash.com/photo-1451187580459-43490279c0fa',
+            },
+            {
+                'name': 'Mathematics & Statistics',
+                'title': 'Mathematics & Statistics',
+                'description': 'Build rigorous mathematical intuition across probability, linear algebra, and calculus through focused sub-topics.',
+                'category': 'mathematics',
+                'is_sub_topic': False,
+                'thumbnail': 'https://images.unsplash.com/photo-1635070041078-e363dbe005cb',
+            },
+            {
+                'name': 'Biology',
+                'title': 'Biology',
+                'description': 'Explore cellular biology, genetics, and metabolism through visual, prerequisite-ordered topics.',
+                'category': 'biology',
+                'is_sub_topic': False,
+                'thumbnail': 'https://images.unsplash.com/photo-1530026405186-ed1f139313f8',
+            },
+            {
+                'name': 'Physics',
+                'title': 'Physics',
+                'description': 'Master classical mechanics, thermodynamics, and wave phenomena with quantitative problem solving.',
+                'category': 'physics',
+                'is_sub_topic': False,
+                'thumbnail': 'https://images.unsplash.com/photo-1636466497217-26a8cbeaf0aa',
+            },
+            {
+                'name': 'Business & Product',
+                'title': 'Business & Product',
+                'description': 'Develop practical fluency in SaaS unit economics, negotiation, and product discovery metrics.',
+                'category': 'business',
+                'is_sub_topic': False,
+                'thumbnail': 'https://images.unsplash.com/photo-1460925895917-afdab827c52f',
             },
         ]
 
@@ -663,6 +696,178 @@ class Command(BaseCommand):
                     'Host static websites'
                 ],
             },
+
+            # ===== Mathematics & Statistics (Phase B: PQA-17) =====
+            {
+                'name': "Bayes' Theorem",
+                'title': "Bayes' Theorem & Conditional Probability",
+                'description': 'Understand priors, likelihoods, posteriors, the base-rate fallacy, and sequential Bayesian updating with medical and spam-filter examples.',
+                'category': 'mathematics',
+                'difficulty_level': 'intermediate',
+                'estimated_duration': 95,
+                'thumbnail': 'https://images.unsplash.com/photo-1635070041078-e363dbe005cb',
+                'is_popular': True,
+                'is_sub_topic': True,
+                'parent_topic_name': 'Mathematics & Statistics',
+                'prerequisites': [],
+                'learning_objectives': [
+                    'Compute conditional probabilities and marginal likelihoods',
+                    'Apply Bayes rule to diagnostic testing scenarios',
+                    'Avoid the base-rate fallacy',
+                    'Perform sequential belief updating',
+                ],
+            },
+            {
+                'name': 'Linear Algebra Foundations',
+                'title': 'Linear Algebra Foundations',
+                'description': 'Vectors, norms, dot products, matrix transformations, rank, and eigenvalues essential for engineering and machine learning.',
+                'category': 'mathematics',
+                'difficulty_level': 'beginner',
+                'estimated_duration': 120,
+                'thumbnail': 'https://images.unsplash.com/photo-1509228468518-180dd4864904',
+                'is_popular': True,
+                'is_sub_topic': True,
+                'parent_topic_name': 'Mathematics & Statistics',
+                'prerequisites': [],
+                'learning_objectives': [
+                    'Compute vector norms and dot products',
+                    'Interpret matrix multiplication geometrically',
+                    'Solve small linear systems and reason about rank',
+                    'Understand eigenvalues and eigenvectors',
+                ],
+            },
+            {
+                'name': 'Calculus Derivatives & Gradients',
+                'title': 'Calculus: Derivatives & Gradients',
+                'description': 'Limits, power/chain rules, partial derivatives, gradients, and how optimization follows steepest descent.',
+                'category': 'mathematics',
+                'difficulty_level': 'intermediate',
+                'estimated_duration': 110,
+                'thumbnail': 'https://images.unsplash.com/photo-1596495578065-6e0763fa1178',
+                'is_popular': True,
+                'is_sub_topic': True,
+                'parent_topic_name': 'Mathematics & Statistics',
+                'prerequisites': ['Linear Algebra Foundations'],
+                'learning_objectives': [
+                    'Apply the chain rule and product rule accurately',
+                    'Compute partial derivatives and gradient vectors',
+                    'Connect derivatives to optimization minima',
+                ],
+            },
+
+            # ===== Biology (Phase B: PQA-17) =====
+            {
+                'name': 'Cell Division',
+                'title': 'Cell Division: Mitosis & Meiosis',
+                'description': 'Compare eukaryotic cell cycle phases, chromosome behavior, mitosis vs meiosis, crossing over, and genetic variation.',
+                'category': 'biology',
+                'difficulty_level': 'beginner',
+                'estimated_duration': 85,
+                'thumbnail': 'https://images.unsplash.com/photo-1530026405186-ed1f139313f8',
+                'is_popular': True,
+                'is_sub_topic': True,
+                'parent_topic_name': 'Biology',
+                'prerequisites': [],
+                'learning_objectives': [
+                    'Trace chromosome counts through interphase, mitosis, and meiosis',
+                    'Contrast diploid somatic division with haploid gamete formation',
+                    'Explain how crossing over increases genetic diversity',
+                ],
+            },
+            {
+                'name': 'DNA Replication & Transcription',
+                'title': 'DNA Replication & Transcription',
+                'description': 'How cells faithfully copy DNA (leading vs lagging strands, polymerases) and transcribe genes into mRNA for protein synthesis.',
+                'category': 'biology',
+                'difficulty_level': 'intermediate',
+                'estimated_duration': 95,
+                'thumbnail': 'https://images.unsplash.com/photo-1532187863486-abf9dbad1b69',
+                'is_popular': True,
+                'is_sub_topic': True,
+                'parent_topic_name': 'Biology',
+                'prerequisites': ['Cell Division: Mitosis & Meiosis'],
+                'learning_objectives': [
+                    'Distinguish DNA polymerase roles on leading and lagging strands',
+                    'Explain complementary base pairing and proofreading',
+                    'Contrast replication with RNA transcription',
+                ],
+            },
+
+            # ===== Physics (Phase B: PQA-17) =====
+            {
+                'name': 'Newtonian Mechanics',
+                'title': 'Newtonian Mechanics Fundamentals',
+                'description': 'Kinematics, free-body diagrams, Newtons laws of motion, friction, momentum conservation, and work-energy theorems.',
+                'category': 'physics',
+                'difficulty_level': 'beginner',
+                'estimated_duration': 105,
+                'thumbnail': 'https://images.unsplash.com/photo-1636466497217-26a8cbeaf0aa',
+                'is_popular': True,
+                'is_sub_topic': True,
+                'parent_topic_name': 'Physics',
+                'prerequisites': [],
+                'learning_objectives': [
+                    'Draw accurate free-body diagrams for multi-force systems',
+                    'Apply F=ma and conservation of momentum to collisions',
+                    'Connect work, kinetic energy, and potential energy',
+                ],
+            },
+            {
+                'name': 'Thermodynamics Basics',
+                'title': 'Thermodynamics Basics',
+                'description': 'Temperature, internal energy, work, the first and second laws of thermodynamics, entropy, and heat engine efficiency.',
+                'category': 'physics',
+                'difficulty_level': 'intermediate',
+                'estimated_duration': 100,
+                'thumbnail': 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23',
+                'is_popular': True,
+                'is_sub_topic': True,
+                'parent_topic_name': 'Physics',
+                'prerequisites': ['Newtonian Mechanics Fundamentals'],
+                'learning_objectives': [
+                    'Solve first-law energy balance problems',
+                    'Interpret entropy and irreversibility qualitatively',
+                    'Compute ideal Carnot engine efficiency',
+                ],
+            },
+
+            # ===== Business & Product (Phase B: PQA-17) =====
+            {
+                'name': 'SaaS Unit Economics',
+                'title': 'SaaS Unit Economics & Financial Modeling',
+                'description': 'Master ARR/MRR, churn, LTV:CAC ratios, gross margin, payback period, and cohort retention analysis for subscription businesses.',
+                'category': 'business',
+                'difficulty_level': 'beginner',
+                'estimated_duration': 85,
+                'thumbnail': 'https://images.unsplash.com/photo-1460925895917-afdab827c52f',
+                'is_popular': True,
+                'is_sub_topic': True,
+                'parent_topic_name': 'Business & Product',
+                'prerequisites': [],
+                'learning_objectives': [
+                    'Compute MRR, net dollar retention, and logo churn',
+                    'Evaluate LTV:CAC and CAC payback periods',
+                    'Interpret cohort retention tables accurately',
+                ],
+            },
+            {
+                'name': 'Product Discovery & Metrics',
+                'title': 'Product Discovery & Experimentation',
+                'description': 'Frame user problems, prioritize hypotheses, define North Star and guardrail metrics, and run trustworthy A/B experiments.',
+                'category': 'business',
+                'difficulty_level': 'intermediate',
+                'estimated_duration': 80,
+                'thumbnail': 'https://images.unsplash.com/photo-1552664730-d307ca884978',
+                'is_popular': True,
+                'is_sub_topic': True,
+                'parent_topic_name': 'Business & Product',
+                'prerequisites': [],
+                'learning_objectives': [
+                    'Distinguish output shipping from outcome metrics',
+                    'Choose appropriate guardrail metrics alongside a North Star',
+                    'Avoid peeking and sample-ratio mismatch pitfalls in A/B tests',
+                ],
+            },
         ]
 
         # Create broad topics first
@@ -699,11 +904,71 @@ class Command(BaseCommand):
                     self.style.WARNING(f'  - Already exists: {topic.title}')
                 )
 
+        # Seed canonical concept DAGs for flagship cross-domain courses (idempotent, cycle-checked)
+        concept_dags = {
+            'Linear Regression': [
+                ('Linear Model Hypothesis', []),
+                ('Mean Squared Error Loss', ['Linear Model Hypothesis']),
+                ('Gradient Descent Optimization', ['Mean Squared Error Loss']),
+                ('Bias-Variance Tradeoff', ['Mean Squared Error Loss']),
+                ('L1 and L2 Regularization', ['Bias-Variance Tradeoff', 'Gradient Descent Optimization']),
+            ],
+            "Bayes' Theorem & Conditional Probability": [
+                ('Sample Space & Events', []),
+                ('Conditional Probability', ['Sample Space & Events']),
+                ('Prior & Likelihood', ['Conditional Probability']),
+                ("Bayes' Rule & Posterior", ['Prior & Likelihood']),
+                ('Base-Rate Fallacy', ["Bayes' Rule & Posterior"]),
+            ],
+            'Linear Algebra Foundations': [
+                ('Vectors & Magnitude', []),
+                ('Dot Product & Orthogonality', ['Vectors & Magnitude']),
+                ('Matrix Multiplication', ['Dot Product & Orthogonality']),
+                ('Linear Independence & Rank', ['Matrix Multiplication']),
+                ('Eigenvalues & Eigenvectors', ['Linear Independence & Rank']),
+            ],
+            'Cell Division: Mitosis & Meiosis': [
+                ('Chromosome Structure', []),
+                ('Interphase & DNA Synthesis', ['Chromosome Structure']),
+                ('Mitosis Stages', ['Interphase & DNA Synthesis']),
+                ('Meiosis & Crossing Over', ['Interphase & DNA Synthesis']),
+                ('Genetic Variation Outcomes', ['Mitosis Stages', 'Meiosis & Crossing Over']),
+            ],
+            'Newtonian Mechanics Fundamentals': [
+                ('Kinematics (Position, Velocity, Acceleration)', []),
+                ('Free-Body Diagrams', ['Kinematics (Position, Velocity, Acceleration)']),
+                ("Newton's Second Law (F = ma)", ['Free-Body Diagrams']),
+                ('Work & Energy Theorem', ["Newton's Second Law (F = ma)"]),
+                ('Conservation of Momentum', ["Newton's Second Law (F = ma)"]),
+            ],
+            'SaaS Unit Economics & Financial Modeling': [
+                ('MRR & ARR Basics', []),
+                ('Logo vs Net Dollar Churn', ['MRR & ARR Basics']),
+                ('Gross Margin & Payback Period', ['MRR & ARR Basics']),
+                ('Customer Lifetime Value (LTV)', ['Logo vs Net Dollar Churn', 'Gross Margin & Payback Period']),
+                ('LTV:CAC Ratio Analysis', ['Customer Lifetime Value (LTV)']),
+            ],
+        }
+        dag_edges_created = 0
+        for course_title, node_defs in concept_dags.items():
+            course = Course.objects.filter(title=course_title).first()
+            if not course:
+                continue
+            titles = [t for t, _ in node_defs]
+            link_course_concepts(course, titles, domain=course.category)
+            for t, prereqs in node_defs:
+                c_obj = resolve_or_create_concept(t, domain=course.category, difficulty=course.difficulty_level)
+                for pre_t in prereqs:
+                    p_obj = resolve_or_create_concept(pre_t, domain=course.category, difficulty=course.difficulty_level)
+                    add_prerequisite(c_obj, p_obj)
+                    dag_edges_created += 1
+
         self.stdout.write(
             self.style.SUCCESS(
-                f'\n🎉 Successfully seeded:'
-                f'\n  - {created_broad} broad topics'
-                f'\n  - {created_sub} learnable sub-topics'
+                f'\nSuccessfully seeded:'
+                f'\n  - {created_broad} new broad topics'
+                f'\n  - {created_sub} new learnable sub-topics'
+                f'\n  - {dag_edges_created} concept prerequisite DAG edges verified'
                 f'\n  - Total: {Course.objects.count()} items in database'
             )
         )

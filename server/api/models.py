@@ -4,7 +4,7 @@ import uuid
 
 from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.db import models
-from django.db.models import Q
+from django.db.models import F, Q
 
 
 # ---------------------------------------------------------------------------
@@ -146,6 +146,10 @@ class Course(models.Model):
         ('ai_ml', 'AI & Machine Learning'),
         ('mobile_dev', 'Mobile Development'),
         ('cloud', 'Cloud Computing'),
+        ('mathematics', 'Mathematics & Statistics'),
+        ('biology', 'Biology'),
+        ('physics', 'Physics'),
+        ('business', 'Business & Product'),
         ('design', 'Design'),
         ('devops', 'DevOps'),
         ('cybersecurity', 'Cybersecurity'),
@@ -307,11 +311,25 @@ class Module(models.Model):
 
 
 class Lesson(models.Model):
+    class IndexStatus(models.TextChoices):
+        PENDING = 'pending', 'Pending'
+        INDEXING = 'indexing', 'Indexing'
+        INDEXED = 'indexed', 'Indexed'
+        STALE = 'stale', 'Stale'
+        FAILED = 'failed', 'Failed'
+
     module = models.ForeignKey(Module, on_delete=models.CASCADE, related_name='lessons')
     title = models.CharField(max_length=255)
     content = models.TextField(blank=True, default='')
     order = models.PositiveIntegerField()
     estimated_duration_minutes = models.PositiveIntegerField(default=15)
+    index_status = models.CharField(
+        max_length=12, choices=IndexStatus.choices, default=IndexStatus.PENDING, db_index=True,
+    )
+    indexed_chunk_count = models.PositiveIntegerField(default=0)
+    index_error = models.TextField(blank=True, default='')
+    content_version_hash = models.CharField(max_length=64, blank=True, default='')
+    last_indexed_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -527,6 +545,10 @@ class Question(models.Model):
     lesson = models.ForeignKey(
         Lesson, on_delete=models.CASCADE, related_name='questions', null=True, blank=True,
     )
+    primary_concept = models.ForeignKey(
+        'Concept', on_delete=models.SET_NULL, related_name='questions', null=True, blank=True,
+    )
+    concept_slug = models.CharField(max_length=120, blank=True, default='', db_index=True)
     question_type = models.CharField(max_length=15, choices=QuestionType.choices)
     difficulty = models.CharField(max_length=15, choices=Difficulty.choices)
     question_text = models.TextField()
@@ -795,6 +817,10 @@ class ModuleProgress(models.Model):
 
 
 class LearningRoadmap(models.Model):
+    """DEPRECATED (Phase B): Retained non-destructively for historical reads.
+
+    Active adaptive paths use PersonalizedSyllabus + CourseConcept + ConceptPrerequisite.
+    """
     enrollment = models.ForeignKey(
         Enrollment, on_delete=models.CASCADE, related_name='roadmaps',
     )
@@ -1026,6 +1052,8 @@ class ChatHistory(models.Model):
     role = models.CharField(max_length=10, choices=Role.choices)
     content = models.TextField()
     topic_name = models.CharField(max_length=255, blank=True, default='', db_index=True)
+    tutor_mode = models.CharField(max_length=16, blank=True, default='explain')
+    rewritten_query = models.TextField(blank=True, default='')
     citations = models.JSONField(default=list, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -1102,3 +1130,230 @@ class TokenUsage(models.Model):
     def __str__(self):
         user_label = self.user.email if self.user else 'system'
         return f'{user_label} – {self.provider}/{self.model_name} – {self.activity_type} – {self.total_tokens}'
+
+
+# ===========================================================================
+# 17. Concept Knowledge Graph & Learner Mastery Engine (Phase B: PQA-16)
+# ===========================================================================
+
+class Concept(models.Model):
+    """Canonical educational concept with stable slug preventing LLM-driven duplicates."""
+
+    class Difficulty(models.TextChoices):
+        BEGINNER = 'beginner', 'Beginner'
+        INTERMEDIATE = 'intermediate', 'Intermediate'
+        ADVANCED = 'advanced', 'Advanced'
+
+    slug = models.SlugField(max_length=120, unique=True, db_index=True)
+    title = models.CharField(max_length=200)
+    description = models.TextField(blank=True, default='')
+    domain = models.CharField(max_length=50, default='other', db_index=True)
+    difficulty = models.CharField(
+        max_length=15, choices=Difficulty.choices, default=Difficulty.BEGINNER,
+    )
+    learning_objective = models.TextField(blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'concepts'
+        ordering = ['domain', 'title']
+
+    def __str__(self):
+        return f'{self.title} ({self.slug})'
+
+
+class ConceptAlias(models.Model):
+    """Maps variant AI-generated concept names onto one canonical Concept."""
+
+    alias_normalized = models.CharField(max_length=200, unique=True, db_index=True)
+    concept = models.ForeignKey(Concept, on_delete=models.CASCADE, related_name='aliases')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'concept_aliases'
+
+    def __str__(self):
+        return f'{self.alias_normalized} -> {self.concept.slug}'
+
+
+class CourseConcept(models.Model):
+    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='course_concepts')
+    concept = models.ForeignKey(Concept, on_delete=models.CASCADE, related_name='course_links')
+    order = models.PositiveIntegerField(default=1)
+    is_core = models.BooleanField(default=True)
+
+    class Meta:
+        db_table = 'course_concepts'
+        ordering = ['order', 'id']
+        constraints = [
+            models.UniqueConstraint(fields=['course', 'concept'], name='uniq_course_concept'),
+        ]
+
+
+class LessonConcept(models.Model):
+    lesson = models.ForeignKey(Lesson, on_delete=models.CASCADE, related_name='lesson_concepts')
+    concept = models.ForeignKey(Concept, on_delete=models.CASCADE, related_name='lesson_links')
+    coverage_weight = models.DecimalField(max_digits=4, decimal_places=2, default=1.00)
+
+    class Meta:
+        db_table = 'lesson_concepts'
+        constraints = [
+            models.UniqueConstraint(fields=['lesson', 'concept'], name='uniq_lesson_concept'),
+        ]
+
+
+class ConceptPrerequisite(models.Model):
+    """Directed edge (prerequisite -> concept) enforced acyclic in concept_service."""
+
+    concept = models.ForeignKey(Concept, on_delete=models.CASCADE, related_name='prerequisite_edges')
+    prerequisite = models.ForeignKey(Concept, on_delete=models.CASCADE, related_name='unlocks_edges')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'concept_prerequisites'
+        constraints = [
+            models.UniqueConstraint(fields=['concept', 'prerequisite'], name='uniq_concept_prereq'),
+            models.CheckConstraint(
+                condition=~Q(concept=F('prerequisite')),
+                name='chk_no_self_prerequisite',
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.prerequisite.slug} -> {self.concept.slug}'
+
+
+class LearnerConceptMastery(models.Model):
+    """Deterministic, server-authoritative mastery estimate per (user, concept).
+
+    NOTE: Heuristic scoring rules — NOT psychometrically/IRT calibrated.
+    """
+
+    class State(models.TextChoices):
+        NOT_ASSESSED = 'not_assessed', 'Not Assessed'
+        ATTEMPTED = 'attempted', 'Attempted'
+        DEVELOPING = 'developing', 'Developing'
+        PROFICIENT = 'proficient', 'Proficient'
+        MASTERED = 'mastered', 'Mastered'
+        NEEDS_REINFORCEMENT = 'needs_reinforcement', 'Needs Reinforcement'
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='concept_masteries')
+    concept = models.ForeignKey(Concept, on_delete=models.CASCADE, related_name='learner_masteries')
+    state = models.CharField(
+        max_length=24, choices=State.choices, default=State.NOT_ASSESSED, db_index=True,
+    )
+    mastery_score = models.DecimalField(max_digits=5, decimal_places=2, default=0.00)
+    confidence = models.DecimalField(max_digits=4, decimal_places=2, default=0.00)
+    evidence_count = models.PositiveIntegerField(default=0)
+    correct_count = models.PositiveIntegerField(default=0)
+    incorrect_count = models.PositiveIntegerField(default=0)
+    uncertain_count = models.PositiveIntegerField(default=0)
+    contradiction_flag = models.BooleanField(default=False)
+    misconception_counts = models.JSONField(default=dict, blank=True)
+    interval_days = models.PositiveIntegerField(default=1)
+    next_review_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    last_assessed_at = models.DateTimeField(null=True, blank=True)
+    explanation_summary = models.TextField(blank=True, default='')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'learner_concept_mastery'
+        constraints = [
+            models.UniqueConstraint(fields=['user', 'concept'], name='uniq_learner_concept_mastery'),
+            models.CheckConstraint(
+                condition=Q(mastery_score__gte=0) & Q(mastery_score__lte=100),
+                name='chk_concept_mastery_score_range',
+            ),
+            models.CheckConstraint(
+                condition=Q(confidence__gte=0) & Q(confidence__lte=1),
+                name='chk_concept_confidence_range',
+            ),
+        ]
+        indexes = [
+            models.Index(fields=['user', 'state']),
+            models.Index(fields=['user', 'next_review_at']),
+        ]
+
+    def __str__(self):
+        return f'{self.user_id}:{self.concept.slug}={self.state} ({self.mastery_score}%)'
+
+
+class MasteryEvidence(models.Model):
+    """Immutable append-only ledger backing every deterministic mastery calculation."""
+
+    class SourceType(models.TextChoices):
+        DIAGNOSTIC = 'diagnostic', 'Diagnostic Assessment'
+        TOPIC_QUIZ = 'topic_quiz', 'Topic Quiz'
+        FOLLOW_UP_PRACTICE = 'follow_up_practice', 'Follow-Up Practice'
+        REMEDIATION_CHECK = 'remediation_check', 'Remediation Check'
+
+    class Outcome(models.TextChoices):
+        CORRECT = 'correct', 'Correct'
+        INCORRECT = 'incorrect', 'Incorrect'
+        UNCERTAIN = 'uncertain', 'Uncertain / IDK'
+        UNANSWERED = 'unanswered', 'Unanswered'
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='mastery_evidence')
+    concept = models.ForeignKey(Concept, on_delete=models.CASCADE, related_name='evidence_items')
+    enrollment = models.ForeignKey(
+        Enrollment, on_delete=models.CASCADE, related_name='mastery_evidence', null=True, blank=True,
+    )
+    lesson = models.ForeignKey(
+        Lesson, on_delete=models.SET_NULL, related_name='mastery_evidence', null=True, blank=True,
+    )
+    quiz_attempt = models.ForeignKey(
+        QuizAttempt, on_delete=models.SET_NULL, related_name='mastery_evidence', null=True, blank=True,
+    )
+    question = models.ForeignKey(
+        Question, on_delete=models.SET_NULL, related_name='mastery_evidence', null=True, blank=True,
+    )
+    source_type = models.CharField(max_length=24, choices=SourceType.choices, db_index=True)
+    difficulty = models.CharField(max_length=15, choices=Concept.Difficulty.choices, default=Concept.Difficulty.BEGINNER)
+    outcome = models.CharField(max_length=15, choices=Outcome.choices)
+    quality_weight = models.DecimalField(max_digits=4, decimal_places=2, default=1.00)
+    idempotency_key = models.CharField(max_length=160, unique=True, null=True, blank=True)
+    metadata = models.JSONField(default=dict, blank=True)
+    recorded_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        db_table = 'mastery_evidence'
+        ordering = ['-recorded_at']
+        indexes = [
+            models.Index(fields=['user', 'concept', '-recorded_at']),
+            models.Index(fields=['enrollment', '-recorded_at']),
+        ]
+
+
+class RemediationRecord(models.Model):
+    """Structured, deduplicated, persisted remediation plan linked to mastery evidence."""
+
+    class Status(models.TextChoices):
+        OPEN = 'open', 'Open'
+        PRACTICING = 'practicing', 'Practicing'
+        RESOLVED = 'resolved', 'Resolved'
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='remediation_records')
+    enrollment = models.ForeignKey(Enrollment, on_delete=models.CASCADE, related_name='remediation_records')
+    lesson = models.ForeignKey(Lesson, on_delete=models.CASCADE, related_name='remediation_records')
+    concept = models.ForeignKey(Concept, on_delete=models.SET_NULL, related_name='remediation_records', null=True, blank=True)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.OPEN, db_index=True)
+    evidence_summary = models.TextField(blank=True, default='')
+    weak_areas = models.JSONField(default=list, blank=True)
+    likely_misconception = models.TextField(blank=True, default='')
+    uncertainty_note = models.TextField(blank=True, default='')
+    alternative_explanation = models.TextField(blank=True, default='')
+    worked_example = models.TextField(blank=True, default='')
+    follow_up_question_ids = models.JSONField(default=list, blank=True)
+    dedup_hash = models.CharField(max_length=64, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = 'remediation_records'
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['enrollment', 'lesson', 'status']),
+            models.Index(fields=['user', 'dedup_hash']),
+        ]
