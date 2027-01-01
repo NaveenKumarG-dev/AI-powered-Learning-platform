@@ -17,7 +17,7 @@ async function ensurePyodide() {
   importScripts(`${PYODIDE_BASE}pyodide.js`);
   const instance = await self.loadPyodide({ indexURL: PYODIDE_BASE });
 
-  // Lock down networking inside worker AFTER Pyodide runtime finishes loading.
+  // Lock down networking APIs inside worker AFTER Pyodide runtime finishes loading.
   const blocked = () => {
     throw new Error('Network access is disabled inside the browser practice runner.');
   };
@@ -25,6 +25,16 @@ async function ensurePyodide() {
   self.XMLHttpRequest = function BlockedXHR() {
     throw new Error('Network access is disabled inside the browser practice runner.');
   };
+  if (typeof self.WebSocket !== 'undefined') {
+    self.WebSocket = function BlockedWS() {
+      throw new Error('WebSocket access is disabled inside the browser practice runner.');
+    };
+  }
+  if (typeof self.EventSource !== 'undefined') {
+    self.EventSource = function BlockedES() {
+      throw new Error('EventSource access is disabled inside the browser practice runner.');
+    };
+  }
   self.importScripts = blocked;
 
   pyodideReady = instance;

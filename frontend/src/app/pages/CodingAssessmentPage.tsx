@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import {
   AlertCircle,
@@ -16,11 +16,12 @@ import {
   Terminal,
   XCircle,
 } from 'lucide-react';
-import Editor from '@monaco-editor/react';
 import { codingAPI } from '../../services/api';
 import type { CodingProblem, CodeSubmission } from '../../types/api';
 import { usePyodideRunner } from '../../hooks/usePyodideRunner';
 import { Button } from '../components/ui/button';
+
+const Editor = lazy(() => import('@monaco-editor/react'));
 
 const STATUS_BADGES: Record<string, { label: string; cls: string }> = {
   verified: { label: 'Sandbox Verified', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
@@ -349,24 +350,32 @@ export default function CodingAssessmentPage() {
               </div>
 
               <div className="rounded-xl border border-neutral-300 overflow-hidden">
-                <Editor
-                  height="340px"
-                  defaultLanguage="python"
-                  language="python"
-                  theme="vs-dark"
-                  value={code}
-                  onChange={(value) => handleCodeChange(value ?? '')}
-                  options={{
-                    minimap: { enabled: false },
-                    fontSize: 14,
-                    lineHeight: 22,
-                    tabSize: 4,
-                    insertSpaces: true,
-                    automaticLayout: true,
-                    scrollBeyondLastLine: false,
-                    wordWrap: 'on',
-                  }}
-                />
+                <Suspense
+                  fallback={
+                    <div className="h-[340px] flex items-center justify-center bg-neutral-900 text-neutral-300 text-xs">
+                      Loading code editor…
+                    </div>
+                  }
+                >
+                  <Editor
+                    height="340px"
+                    defaultLanguage="python"
+                    language="python"
+                    theme="vs-dark"
+                    value={code}
+                    onChange={(value) => handleCodeChange(value ?? '')}
+                    options={{
+                      minimap: { enabled: false },
+                      fontSize: 14,
+                      lineHeight: 22,
+                      tabSize: 4,
+                      insertSpaces: true,
+                      automaticLayout: true,
+                      scrollBeyondLastLine: false,
+                      wordWrap: 'on',
+                    }}
+                  />
+                </Suspense>
               </div>
 
               {/* Stdin + Authoritative Submit */}

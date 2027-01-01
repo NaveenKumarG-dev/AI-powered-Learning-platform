@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useState, useMemo } from 'react';
 import { useNavigate } from 'react-router';
 import { useAppSelector } from '../../store';
 import { adminAPI } from '../../services/api';
+import { AdminTelemetrySection, type AdminTelemetry } from '../components/AdminTelemetrySection';
 import {
   Zap, Users, Activity, TrendingUp, RefreshCw,
   ArrowUp, ArrowDown, ChevronDown, ChevronUp, Shield,
@@ -13,6 +14,7 @@ import {
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 interface AdminStats {
+  telemetry?: AdminTelemetry;
   summary: {
     total_tokens: number;
     total_input: number;
@@ -421,6 +423,9 @@ export default function AdminDashboardPage() {
             gradient="linear-gradient(135deg, #8b5cf620 0%, #ec489920 100%)"
           />
         </div>
+
+        {/* ── Real Engineering Observability Telemetry (Phase D: PQA-20) ── */}
+        <AdminTelemetrySection telemetry={s.telemetry} />
 
         {/* ── Charts Row ── */}
         <div className="admin-charts-row">
