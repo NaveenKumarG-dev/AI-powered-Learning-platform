@@ -201,7 +201,10 @@ class Course(models.Model):
 class Achievement(models.Model):
     CATEGORY_CHOICES = [
         ('completion', 'Completion'),
+        ('progress', 'Progress'),
+        ('assessment', 'Assessment'),
         ('streak', 'Streak'),
+        ('consistency', 'Consistency'),
         ('mastery', 'Mastery'),
         ('engagement', 'Engagement'),
     ]
@@ -256,6 +259,7 @@ class Enrollment(models.Model):
     ai_system_prompt = models.TextField(blank=True, default='')
     assessment_questions_count = models.PositiveIntegerField(null=True, blank=True)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.ACTIVE)
+    share_curriculum_anonymously = models.BooleanField(default=False)
     overall_progress = models.DecimalField(max_digits=5, decimal_places=2, default=0.00)
     total_study_time_minutes = models.PositiveIntegerField(default=0)
     enrolled_at = models.DateTimeField(auto_now_add=True)
@@ -289,6 +293,9 @@ class Module(models.Model):
         ADVANCED = 'advanced', 'Advanced'
 
     course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='modules')
+    enrollment = models.ForeignKey(
+        Enrollment, on_delete=models.CASCADE, related_name='personalized_modules', null=True, blank=True,
+    )
     title = models.CharField(max_length=255)
     description = models.TextField(blank=True, default='')
     order = models.PositiveIntegerField()
@@ -297,13 +304,17 @@ class Module(models.Model):
     )
     estimated_duration_minutes = models.PositiveIntegerField(default=60)
     is_generated = models.BooleanField(default=False)
+    is_quarantined = models.BooleanField(default=False, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         db_table = 'modules'
         ordering = ['order']
         constraints = [
-            models.UniqueConstraint(fields=['course', 'order'], name='uniq_module_course_order'),
+            models.UniqueConstraint(fields=['enrollment', 'order'], name='uniq_module_enrollment_order'),
+        ]
+        indexes = [
+            models.Index(fields=['course', 'enrollment', 'order']),
         ]
 
     def __str__(self):
@@ -319,6 +330,9 @@ class Lesson(models.Model):
         FAILED = 'failed', 'Failed'
 
     module = models.ForeignKey(Module, on_delete=models.CASCADE, related_name='lessons')
+    enrollment = models.ForeignKey(
+        Enrollment, on_delete=models.CASCADE, related_name='personalized_lessons', null=True, blank=True,
+    )
     title = models.CharField(max_length=255)
     content = models.TextField(blank=True, default='')
     order = models.PositiveIntegerField()
@@ -330,6 +344,7 @@ class Lesson(models.Model):
     index_error = models.TextField(blank=True, default='')
     content_version_hash = models.CharField(max_length=64, blank=True, default='')
     last_indexed_at = models.DateTimeField(null=True, blank=True)
+    is_quarantined = models.BooleanField(default=False, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -341,6 +356,7 @@ class Lesson(models.Model):
         ]
         indexes = [
             models.Index(fields=['module', 'title']),
+            models.Index(fields=['enrollment', 'module']),
         ]
 
     def __str__(self):
@@ -418,6 +434,12 @@ class Resource(models.Model):
         REMEDIATION = 'remediation', 'Remediation Notes'
 
     lesson = models.ForeignKey(Lesson, on_delete=models.CASCADE, related_name='resources')
+    enrollment = models.ForeignKey(
+        Enrollment, on_delete=models.CASCADE, related_name='resources', null=True, blank=True,
+    )
+    owner = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name='owned_resources', null=True, blank=True,
+    )
     resource_type = models.CharField(max_length=15, choices=ResourceType.choices)
     title = models.CharField(max_length=255)
     content_text = models.TextField(blank=True, default='')
@@ -426,6 +448,7 @@ class Resource(models.Model):
     file_size_bytes = models.PositiveIntegerField(null=True, blank=True)
     duration_seconds = models.PositiveIntegerField(null=True, blank=True)
     is_generated = models.BooleanField(default=False)
+    is_quarantined = models.BooleanField(default=False, db_index=True)
     generation_provider = models.CharField(max_length=50, blank=True, default='')
     generation_model = models.CharField(max_length=100, blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True)
@@ -434,6 +457,7 @@ class Resource(models.Model):
         db_table = 'resources'
         indexes = [
             models.Index(fields=['lesson', 'resource_type']),
+            models.Index(fields=['enrollment', 'resource_type']),
         ]
 
     def __str__(self):
@@ -452,6 +476,9 @@ class DocumentChunk(models.Model):
     """
 
     course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='document_chunks')
+    enrollment = models.ForeignKey(
+        Enrollment, on_delete=models.CASCADE, related_name='document_chunks', null=True, blank=True,
+    )
     module = models.ForeignKey(
         Module, on_delete=models.CASCADE, related_name='document_chunks', null=True, blank=True,
     )
@@ -463,6 +490,7 @@ class DocumentChunk(models.Model):
     embedding_model = models.CharField(max_length=100)
     embedding = models.JSONField(default=list)
     metadata = models.JSONField(default=dict, blank=True)
+    is_quarantined = models.BooleanField(default=False, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -477,6 +505,7 @@ class DocumentChunk(models.Model):
         ]
         indexes = [
             models.Index(fields=['course', 'lesson']),
+            models.Index(fields=['enrollment', 'course', 'lesson']),
             models.Index(fields=['lesson', 'content_hash']),
         ]
 
@@ -535,10 +564,14 @@ class Question(models.Model):
     class QuestionType(models.TextChoices):
         DIAGNOSTIC = 'diagnostic', 'Diagnostic Assessment'
         TOPIC_QUIZ = 'topic_quiz', 'Topic Quiz'
+        REMEDIATION = 'remediation', 'Remediation Practice'
         FINAL_QUIZ = 'final_quiz', 'Final Quiz'
         CODE_PROBLEM = 'code_problem', 'Code Problem'
 
     course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='questions')
+    enrollment = models.ForeignKey(
+        Enrollment, on_delete=models.CASCADE, related_name='questions', null=True, blank=True,
+    )
     module = models.ForeignKey(
         Module, on_delete=models.CASCADE, related_name='questions', null=True, blank=True,
     )
@@ -556,18 +589,59 @@ class Question(models.Model):
     correct_answer_index = models.PositiveSmallIntegerField()
     explanation = models.TextField(blank=True, default='')
     is_generated = models.BooleanField(default=False)
+    is_quarantined = models.BooleanField(default=False, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         db_table = 'questions'
         indexes = [
             models.Index(fields=['course', 'question_type']),
+            models.Index(fields=['enrollment', 'lesson', 'question_type']),
             models.Index(fields=['module', 'question_type']),
             models.Index(fields=['lesson', 'question_type']),
         ]
 
     def __str__(self):
         return f'[{self.question_type}] {self.question_text[:60]}'
+
+
+class QuizSession(models.Model):
+    """Server-authoritative quiz attempt session preventing replay & cross-lesson bypass (IND-02)."""
+
+    class SessionType(models.TextChoices):
+        TOPIC_QUIZ = 'topic_quiz', 'Topic Quiz'
+        REMEDIATION_PRACTICE = 'remediation_practice', 'Remediation Practice'
+
+    class Status(models.TextChoices):
+        OPEN = 'open', 'Open'
+        SUBMITTED = 'submitted', 'Submitted'
+        EXPIRED = 'expired', 'Expired'
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='quiz_sessions')
+    enrollment = models.ForeignKey(Enrollment, on_delete=models.CASCADE, related_name='quiz_sessions')
+    module = models.ForeignKey(Module, on_delete=models.CASCADE, related_name='quiz_sessions', null=True, blank=True)
+    lesson = models.ForeignKey(Lesson, on_delete=models.CASCADE, related_name='quiz_sessions', null=True, blank=True)
+    remediation_record = models.ForeignKey(
+        'RemediationRecord', on_delete=models.CASCADE, related_name='quiz_sessions', null=True, blank=True,
+    )
+    session_type = models.CharField(max_length=24, choices=SessionType.choices, default=SessionType.TOPIC_QUIZ)
+    question_ids = models.JSONField(default=list)
+    status = models.CharField(max_length=15, choices=Status.choices, default=Status.OPEN, db_index=True)
+    expires_at = models.DateTimeField(db_index=True)
+    submitted_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'quiz_sessions'
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['user', 'enrollment', 'status']),
+            models.Index(fields=['enrollment', 'lesson', 'session_type']),
+        ]
+
+    def __str__(self):
+        return f'QuizSession({self.id}, {self.session_type}, {self.status})'
 
 
 class QuizAttempt(models.Model):
@@ -578,6 +652,9 @@ class QuizAttempt(models.Model):
 
     enrollment = models.ForeignKey(
         Enrollment, on_delete=models.CASCADE, related_name='quiz_attempts',
+    )
+    quiz_session = models.OneToOneField(
+        QuizSession, on_delete=models.SET_NULL, related_name='attempt', null=True, blank=True,
     )
     module = models.ForeignKey(
         Module, on_delete=models.CASCADE, related_name='quiz_attempts', null=True, blank=True,
@@ -650,6 +727,9 @@ class CodingProblem(models.Model):
         INVALID = 'invalid', 'Invalid'
 
     course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='coding_problems')
+    enrollment = models.ForeignKey(
+        Enrollment, on_delete=models.CASCADE, related_name='coding_problems', null=True, blank=True,
+    )
     module = models.ForeignKey(
         Module, on_delete=models.CASCADE, related_name='coding_problems', null=True, blank=True,
     )
@@ -673,6 +753,7 @@ class CodingProblem(models.Model):
     constraints = models.JSONField(default=dict, blank=True)
     hints = models.JSONField(default=list, blank=True)
     is_generated = models.BooleanField(default=False)
+    is_quarantined = models.BooleanField(default=False, db_index=True)
     is_verified = models.BooleanField(default=False)
     verification_status = models.CharField(
         max_length=16,
@@ -811,6 +892,7 @@ class ModuleProgress(models.Model):
     started_at = models.DateTimeField(null=True, blank=True)
     completed_at = models.DateTimeField(null=True, blank=True)
     time_spent_minutes = models.PositiveIntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         db_table = 'module_progress'
@@ -1143,6 +1225,33 @@ class TokenUsage(models.Model):
         return f'{user_label} – {self.provider}/{self.model_name} – {self.activity_type} – {self.total_tokens}'
 
 
+class AIQuotaReservation(models.Model):
+    """Atomic pre-call token reservation preventing concurrent daily quota TOCTOU overshoot (SEC-08)."""
+
+    class Status(models.TextChoices):
+        RESERVED = 'reserved', 'Reserved'
+        SETTLED = 'settled', 'Settled'
+        RELEASED = 'released', 'Released'
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='quota_reservations')
+    estimated_tokens = models.PositiveIntegerField(default=0)
+    actual_tokens = models.PositiveIntegerField(default=0)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.RESERVED, db_index=True)
+    expires_at = models.DateTimeField(db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    settled_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = 'ai_quota_reservations'
+        indexes = [
+            models.Index(fields=['user', 'status', 'expires_at']),
+        ]
+
+    def __str__(self):
+        return f'QuotaReservation({self.user_id}, {self.status}, est={self.estimated_tokens})'
+
+
 # ===========================================================================
 # 17. Concept Knowledge Graph & Learner Mastery Engine (Phase B: PQA-16)
 # ===========================================================================
@@ -1356,6 +1465,7 @@ class RemediationRecord(models.Model):
     alternative_explanation = models.TextField(blank=True, default='')
     worked_example = models.TextField(blank=True, default='')
     follow_up_question_ids = models.JSONField(default=list, blank=True)
+    attempt_count = models.PositiveIntegerField(default=0)
     dedup_hash = models.CharField(max_length=64, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

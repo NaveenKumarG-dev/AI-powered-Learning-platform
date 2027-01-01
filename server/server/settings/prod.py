@@ -24,6 +24,20 @@ if not CORS_ALLOWED_ORIGINS or any('*' in origin for origin in CORS_ALLOWED_ORIG
 if not os.environ.get('DB_PASSWORD'):
     raise ImproperlyConfigured('DB_PASSWORD must be set in production.')
 
+# Shared multi-worker cache (throttling & rate limiting must NOT use per-process LocMemCache in prod).
+REDIS_CACHE_URL = os.environ.get('REDIS_CACHE_URL') or os.environ.get('CELERY_BROKER_URL', '')
+if not REDIS_CACHE_URL or not REDIS_CACHE_URL.startswith(('redis://', 'rediss://')):
+    raise ImproperlyConfigured(
+        'REDIS_CACHE_URL (or redis:// CELERY_BROKER_URL) must be configured in production for shared throttling.'
+    )
+CACHES = {
+    'default': {
+        'BACKEND': 'django.core.cache.backends.redis.RedisCache',
+        'LOCATION': REDIS_CACHE_URL,
+        'KEY_PREFIX': 'learnpath',
+    }
+}
+
 # HTTPS / Cookie / HSTS hardening
 SECURE_SSL_REDIRECT = env_bool('SECURE_SSL_REDIRECT', True)
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')

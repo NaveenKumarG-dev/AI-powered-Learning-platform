@@ -2,6 +2,7 @@ from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
 from .models import (
+    AIQuotaReservation,
     Achievement,
     ActivityLog,
     ChatHistory,
@@ -25,6 +26,7 @@ from .models import (
     Question,
     QuizAnswer,
     QuizAttempt,
+    QuizSession,
     Resource,
     TokenUsage,
     User,
@@ -65,8 +67,10 @@ admin.site.register(Lesson)
 admin.site.register(LessonProgress)
 admin.site.register(Resource)
 admin.site.register(Question)
+admin.site.register(QuizSession)
 admin.site.register(QuizAttempt)
 admin.site.register(QuizAnswer)
+admin.site.register(AIQuotaReservation)
 admin.site.register(ModuleProgress)
 admin.site.register(LearningRoadmap)
 admin.site.register(PersonalizedSyllabus)

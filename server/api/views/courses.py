@@ -1,7 +1,7 @@
 """Catalog ViewSets (RBAC + N+1 annotations) and Celery-backed Course Planning views."""
 
 from django.conf import settings
-from django.db.models import Count
+from django.db.models import Count, Q
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters, permissions, status, viewsets
 from rest_framework.decorators import action
@@ -21,10 +21,56 @@ from api.serializers import (
 )
 from api.services.ai.rag import index_lesson_content
 from api.services.concept_service import detect_duplicate_courses, get_course_concept_graph
+from api.services.media_jobs import is_redis_broker_reachable
 from api.tasks import plan_course_task
 from api.throttles import AIGenerationRateThrottle
 
 from .helpers import user_has_lesson_access
+
+
+def _is_staff(user) -> bool:
+    return bool(user and user.is_authenticated and (user.is_staff or user.is_superuser))
+
+
+def _visible_modules_q(user) -> Q:
+    if _is_staff(user):
+        return Q()
+    return Q(is_quarantined=False) & (
+        Q(enrollment__user=user)
+        | (Q(enrollment__isnull=True, is_generated=False))
+        | (Q(enrollment__isnull=True, course__created_by=user))
+    )
+
+
+def _visible_lessons_q(user) -> Q:
+    if _is_staff(user):
+        return Q()
+    return Q(is_quarantined=False, module__is_quarantined=False) & (
+        Q(enrollment__user=user)
+        | Q(module__enrollment__user=user)
+        | Q(enrollment__isnull=True, module__enrollment__isnull=True, module__is_generated=False)
+        | Q(enrollment__isnull=True, module__enrollment__isnull=True, module__course__created_by=user)
+    )
+
+
+def _visible_resources_q(user) -> Q:
+    if _is_staff(user):
+        return Q()
+    return Q(is_quarantined=False) & (
+        Q(owner=user)
+        | Q(enrollment__user=user)
+        | Q(lesson__enrollment__user=user)
+        | Q(lesson__module__enrollment__user=user)
+        | Q(
+            owner__isnull=True,
+            enrollment__isnull=True,
+            is_generated=False,
+            lesson__is_quarantined=False,
+            lesson__enrollment__isnull=True,
+            lesson__module__enrollment__isnull=True,
+            lesson__module__is_generated=False,
+        )
+    )
 
 
 class CourseViewSet(viewsets.ModelViewSet):
@@ -38,7 +84,11 @@ class CourseViewSet(viewsets.ModelViewSet):
         return (
             Course.objects.select_related('created_by')
             .annotate(
-                modules_count=Count('modules', distinct=True),
+                modules_count=Count(
+                    'modules',
+                    filter=Q(modules__enrollment__isnull=True, modules__is_quarantined=False),
+                    distinct=True,
+                ),
                 enrolled_count=Count('enrollments', distinct=True),
             )
             .order_by('-created_at')
@@ -127,25 +177,38 @@ class CourseViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['get'])
     def modules(self, request, pk=None):
         course = self.get_object()
-        qs = course.modules.annotate(lessons_count=Count('lessons', distinct=True)).order_by('order')
+        # Only return public catalog template modules (or requesting user's own personalized modules).
+        if request.user and request.user.is_authenticated:
+            qs = course.modules.filter(_visible_modules_q(request.user))
+        else:
+            qs = course.modules.filter(enrollment__isnull=True, is_generated=False, is_quarantined=False)
+        qs = qs.annotate(lessons_count=Count('lessons', distinct=True)).order_by('order')
         return Response(ModuleSerializer(qs, many=True).data)
 
     @action(detail=True, methods=['get'], permission_classes=[permissions.IsAuthenticated])
     def enrollments_with_curricula(self, request, pk=None):
-        """Return anonymized curricula ONLY — strips enrollment IDs and user PII."""
+        """Return ONLY explicitly opted-in anonymized curricula (never private learners' data)."""
         course = self.get_object()
         enrollments = (
-            Enrollment.objects.filter(course=course, syllabus__isnull=False)
+            Enrollment.objects.filter(
+                course=course,
+                syllabus__isnull=False,
+                share_curriculum_anonymously=True,
+            )
             .select_related('syllabus')
             .order_by('-enrolled_at')[:20]
         )
         curricula = []
         for idx, enrollment in enumerate(enrollments, start=1):
+            raw_syl = dict(enrollment.syllabus.syllabus_data or {})
+            raw_syl.pop('custom_study_method', None)
             curricula.append({
-                'user_identifier': f'Learner #{idx}',
+                'user_identifier': f'Shared Template #{idx}',
                 'knowledge_level': enrollment.diagnosed_level,
-                'study_method': enrollment.study_method_preference,
-                'syllabus': enrollment.syllabus.syllabus_data,
+                'study_method': (
+                    'custom' if enrollment.study_method_preference == 'custom' else enrollment.study_method_preference
+                ),
+                'syllabus': raw_syl,
             })
         return Response({
             'course_id': course.id,
@@ -159,12 +222,13 @@ class ModuleViewSet(viewsets.ModelViewSet):
     serializer_class = ModuleSerializer
     permission_classes = [IsAdminOrCourseOwner]
     filter_backends = [DjangoFilterBackend, filters.OrderingFilter]
-    filterset_fields = ['course', 'difficulty_level']
+    filterset_fields = ['course', 'enrollment', 'difficulty_level']
     ordering_fields = ['order', 'title']
 
     def get_queryset(self):
         return (
-            Module.objects.select_related('course')
+            Module.objects.select_related('course', 'enrollment')
+            .filter(_visible_modules_q(self.request.user))
             .annotate(lessons_count=Count('lessons', distinct=True))
             .order_by('order')
         )
@@ -172,24 +236,31 @@ class ModuleViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['get'])
     def lessons(self, request, pk=None):
         module = self.get_object()
-        return Response(LessonSerializer(module.lessons.all().order_by('order'), many=True).data)
+        qs = module.lessons.filter(_visible_lessons_q(request.user)).order_by('order')
+        return Response(LessonSerializer(qs, many=True).data)
 
 
 class LessonViewSet(viewsets.ModelViewSet):
     serializer_class = LessonSerializer
     permission_classes = [IsAdminOrCourseOwner]
     filter_backends = [DjangoFilterBackend, filters.OrderingFilter]
-    filterset_fields = ['module']
+    filterset_fields = ['module', 'enrollment']
     ordering_fields = ['order', 'title']
 
     def get_queryset(self):
-        return Lesson.objects.select_related('module__course').prefetch_related('resources').order_by('order')
+        return (
+            Lesson.objects.select_related('module__course', 'module__enrollment', 'enrollment')
+            .filter(_visible_lessons_q(self.request.user))
+            .prefetch_related('resources')
+            .order_by('order')
+        )
 
     @action(detail=True, methods=['get'])
     def resources(self, request, pk=None):
         lesson = self.get_object()
+        qs = lesson.resources.filter(_visible_resources_q(request.user))
         return Response(
-            ResourceSerializer(lesson.resources.all(), many=True, context={'request': request}).data
+            ResourceSerializer(qs, many=True, context={'request': request}).data
         )
 
     @action(detail=True, methods=['get'], permission_classes=[permissions.IsAuthenticated], url_path='index-status')
@@ -238,10 +309,21 @@ class ResourceViewSet(viewsets.ModelViewSet):
     serializer_class = ResourceSerializer
     permission_classes = [IsAdminOrCourseOwner]
     filter_backends = [DjangoFilterBackend]
-    filterset_fields = ['lesson', 'resource_type']
+    filterset_fields = ['lesson', 'enrollment', 'resource_type']
 
     def get_queryset(self):
-        return Resource.objects.select_related('lesson__module__course').order_by('-created_at')
+        return (
+            Resource.objects.select_related(
+                'lesson__module__course', 'lesson__module__enrollment', 'lesson__enrollment', 'enrollment', 'owner',
+            )
+            .filter(_visible_resources_q(self.request.user))
+            .order_by('-created_at')
+        )
+
+    def perform_create(self, serializer):
+        lesson = serializer.validated_data.get('lesson')
+        enr = lesson.enrollment if (lesson and lesson.enrollment_id) else None
+        serializer.save(owner=self.request.user, enrollment=enr, is_quarantined=False)
 
 
 class CoursePlanningView(APIView):
@@ -269,14 +351,18 @@ class CoursePlanningView(APIView):
                 )
         task_obj = CoursePlanningTask.objects.create(owner=request.user, **serializer.validated_data)
 
-        if getattr(settings, 'USE_CELERY', True) or getattr(settings, 'CELERY_TASK_ALWAYS_EAGER', False):
+        if getattr(settings, 'CELERY_TASK_ALWAYS_EAGER', False):
+            async_res = plan_course_task.delay(str(task_obj.id))
+            task_obj.celery_task_id = str(getattr(async_res, 'id', '') or '')
+            task_obj.save(update_fields=['celery_task_id'])
+        elif getattr(settings, 'USE_CELERY', True) and is_redis_broker_reachable():
             async_res = plan_course_task.delay(str(task_obj.id))
             task_obj.celery_task_id = str(getattr(async_res, 'id', '') or '')
             task_obj.save(update_fields=['celery_task_id'])
         else:
             task_obj.status = CoursePlanningTask.Status.FAILED
-            task_obj.error_message = 'Background worker queue is disabled.'
-            task_obj.progress_message = 'Worker queue unavailable.'
+            task_obj.error_message = 'Background worker broker (Redis) is unreachable.'
+            task_obj.progress_message = 'Worker queue unavailable. Start Redis and Celery worker to plan courses.'
             task_obj.save(update_fields=['status', 'error_message', 'progress_message'])
             return Response(CoursePlanningTaskSerializer(task_obj).data, status=status.HTTP_503_SERVICE_UNAVAILABLE)
 

@@ -242,14 +242,41 @@ class AdminStatsView(APIView):
                 'estimated_cost_usd': est_usd,
             })
 
+        syl_qs = PersonalizedSyllabus.objects.all()
+        job_qs = MultimediaJob.objects.all()
+        code_qs = CodingProblem.objects.all()
+        chat_qs = ChatHistory.objects.filter(role=ChatHistory.Role.ASSISTANT)
+        enr_qs = Enrollment.objects.all()
+        if user_id_raw:
+            uid = int(user_id_raw)
+            syl_qs = syl_qs.filter(enrollment__user_id=uid)
+            job_qs = job_qs.filter(owner_id=uid)
+            code_qs = code_qs.filter(enrollment__user_id=uid)
+            chat_qs = chat_qs.filter(enrollment__user_id=uid)
+            enr_qs = enr_qs.filter(user_id=uid)
+        if date_from:
+            dt_from = datetime.strptime(date_from, '%Y-%m-%d').date()
+            syl_qs = syl_qs.filter(created_at__date__gte=dt_from)
+            job_qs = job_qs.filter(created_at__date__gte=dt_from)
+            code_qs = code_qs.filter(created_at__date__gte=dt_from)
+            chat_qs = chat_qs.filter(created_at__date__gte=dt_from)
+            enr_qs = enr_qs.filter(enrolled_at__date__gte=dt_from)
+        if date_to:
+            dt_to = datetime.strptime(date_to, '%Y-%m-%d').date()
+            syl_qs = syl_qs.filter(created_at__date__lte=dt_to)
+            job_qs = job_qs.filter(created_at__date__lte=dt_to)
+            code_qs = code_qs.filter(created_at__date__lte=dt_to)
+            chat_qs = chat_qs.filter(created_at__date__lte=dt_to)
+            enr_qs = enr_qs.filter(enrolled_at__date__lte=dt_to)
+
         syllabus_reviews = list(
-            PersonalizedSyllabus.objects.values('review_status').annotate(count=Count('id')).order_by('-count')
+            syl_qs.values('review_status').annotate(count=Count('id')).order_by('-count')
         )
         syllabus_total = sum(r['count'] for r in syllabus_reviews)
         syllabus_rejected = sum(r['count'] for r in syllabus_reviews if r['review_status'] in ('needs_review', 'rejected', 'failed'))
 
         jobs_breakdown = list(
-            MultimediaJob.objects.values('job_type', 'execution_backend', 'status')
+            job_qs.values('job_type', 'execution_backend', 'status')
             .annotate(count=Count('id'))
             .order_by('job_type', 'execution_backend', 'status')
         )
@@ -257,11 +284,11 @@ class AdminStatsView(APIView):
         jobs_completed = sum(j['count'] for j in jobs_breakdown if j['status'] == MultimediaJob.Status.COMPLETED)
 
         coding_breakdown = list(
-            CodingProblem.objects.values('verification_status').annotate(count=Count('id')).order_by('-count')
+            code_qs.values('verification_status').annotate(count=Count('id')).order_by('-count')
         )
 
         assistant_msgs = list(
-            ChatHistory.objects.filter(role=ChatHistory.Role.ASSISTANT).values('tutor_mode', 'citations')[:2000]
+            chat_qs.values('tutor_mode', 'citations')[:2000]
         )
         rag_total = len(assistant_msgs)
         rag_abstained = sum(1 for m in assistant_msgs if not m.get('citations'))
@@ -275,9 +302,9 @@ class AdminStatsView(APIView):
                 'total_input': total_input,
                 'total_output': total_output,
                 'total_api_calls': total_calls,
-                'total_users': User.objects.count(),
-                'total_enrollments': Enrollment.objects.count(),
-                'active_today': ActivityLog.objects.filter(
+                'total_users': users_qs.count() if user_id_raw else User.objects.count(),
+                'total_enrollments': enr_qs.count(),
+                'active_today': activity_qs.filter(
                     created_at__date=timezone.now().date()
                 ).values('user').distinct().count(),
             },

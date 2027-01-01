@@ -167,6 +167,7 @@ REST_FRAMEWORK = {
         'ai_generation': os.environ.get('THROTTLE_AI_GENERATION', '20/hour'),
         'ai_chat': os.environ.get('THROTTLE_AI_CHAT', '40/hour'),
         'media_generation': os.environ.get('THROTTLE_MEDIA_GENERATION', '10/hour'),
+        'media_polling': os.environ.get('THROTTLE_MEDIA_POLLING', '120/min'),
         'code_execution': os.environ.get('THROTTLE_CODE_EXECUTION', '30/hour'),
     },
 }
@@ -191,6 +192,15 @@ SIMPLE_JWT = {
     'USER_ID_CLAIM': 'user_id',
     'AUTH_TOKEN_CLASSES': ('rest_framework_simplejwt.tokens.AccessToken',),
     'TOKEN_TYPE_CLAIM': 'token_type',
+}
+
+# Default in-memory cache is strictly for single-process local dev/tests.
+# Production (`settings/prod.py`) switches to shared RedisCache for multi-worker throttling.
+CACHES = {
+    'default': {
+        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+        'LOCATION': 'learnpath-local-dev',
+    }
 }
 
 # ---------------------------------------------------------------------------
@@ -225,6 +235,8 @@ AI_CONTENT_REVIEW_MAX_RETRIES = int(os.environ.get('AI_CONTENT_REVIEW_MAX_RETRIE
 AI_SYLLABUS_MAX_OUTPUT_TOKENS = int(os.environ.get('AI_SYLLABUS_MAX_OUTPUT_TOKENS', '8192'))
 AI_REVIEW_CHUNK_CHARS = int(os.environ.get('AI_REVIEW_CHUNK_CHARS', '4500'))
 AI_DAILY_TOKEN_QUOTA_PER_USER = int(os.environ.get('AI_DAILY_TOKEN_QUOTA_PER_USER', '250000'))
+AI_DEFAULT_QUOTA_RESERVATION_TOKENS = int(os.environ.get('AI_DEFAULT_QUOTA_RESERVATION_TOKENS', '4096'))
+AI_QUOTA_RESERVATION_TTL_SECONDS = int(os.environ.get('AI_QUOTA_RESERVATION_TTL_SECONDS', '600'))
 SPECTACULAR_SETTINGS = {
     'TITLE': 'LearnPath AI-Powered Learning Platform API',
     'DESCRIPTION': 'Adaptive mastery-driven learning platform (MySQL 8.x + LangChain + Google Gemini).',

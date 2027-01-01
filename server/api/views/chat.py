@@ -1,5 +1,6 @@
 """Genuine LangChain RAG tutor endpoints (authoritative MySQL chunks + citations)."""
 
+from django.db.models import Q
 from rest_framework import permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -32,14 +33,22 @@ class ChatWithContextView(APIView):
         lesson = None
         topic_name = payload.get('topic_name', '').strip()
         if payload.get('lesson_id'):
-            lesson = Lesson.objects.select_related('module').filter(
-                pk=payload['lesson_id'], module__course=enrollment.course,
-            ).first()
+            lesson = (
+                Lesson.objects.select_related('module')
+                .filter(pk=payload['lesson_id'], module__course=enrollment.course, is_quarantined=False)
+                .filter(Q(enrollment=enrollment) | Q(enrollment__isnull=True, module__enrollment__isnull=True))
+                .first()
+            )
             if not lesson:
                 return Response({'error': 'Lesson not found for this enrollment.'}, status=status.HTTP_404_NOT_FOUND)
             topic_name = topic_name or lesson.title
         elif topic_name:
-            lesson = Lesson.objects.filter(module__course=enrollment.course, title=topic_name).first()
+            lesson = (
+                Lesson.objects.filter(module__course=enrollment.course, title=topic_name, is_quarantined=False)
+                .filter(Q(enrollment=enrollment) | Q(enrollment__isnull=True, module__enrollment__isnull=True))
+                .order_by('-enrollment_id')
+                .first()
+            )
 
         # Fetch only the 10 most recent messages for this enrollment & topic
         hist_qs = ChatHistory.objects.filter(enrollment=enrollment)

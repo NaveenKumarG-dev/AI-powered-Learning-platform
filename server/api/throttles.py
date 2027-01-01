@@ -23,5 +23,9 @@ class MediaGenerationRateThrottle(UserRateThrottle):
     scope = 'media_generation'
 
 
+class MediaPollingRateThrottle(UserRateThrottle):
+    scope = 'media_polling'
+
+
 class CodeExecutionRateThrottle(UserRateThrottle):
     scope = 'code_execution'

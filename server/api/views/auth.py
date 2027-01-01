@@ -86,12 +86,14 @@ class CustomTokenObtainPairView(TokenObtainPairView):
 
 
 class CookieTokenRefreshView(APIView):
-    """Rotate refresh token read from HttpOnly cookie (or explicit body fallback)."""
+    """Atomically rotate refresh token from HttpOnly cookie; fail closed on blacklist failure (SEC-15)."""
 
     permission_classes = [permissions.AllowAny]
     throttle_classes = [AuthRateThrottle]
 
     def post(self, request):
+        from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
+
         if request.COOKIES.get(settings.AUTH_REFRESH_COOKIE_NAME) and not is_trusted_cookie_origin(request):
             return Response({'detail': 'Cross-site cookie refresh rejected.'}, status=status.HTTP_403_FORBIDDEN)
 
@@ -102,22 +104,30 @@ class CookieTokenRefreshView(APIView):
         try:
             old_refresh = RefreshToken(raw_refresh)
             user_id = old_refresh.get('user_id')
-            user = User.objects.get(pk=user_id, is_active=True)
-
-            # Rotate & blacklist old refresh token atomically
-            new_refresh = RefreshToken.for_user(user)
-            try:
+            jti = old_refresh.get('jti')
+            with transaction.atomic():
+                # Row-lock OutstandingToken & User so simultaneous refresh requests cannot replay the same token.
+                ot = OutstandingToken.objects.select_for_update().filter(jti=jti).first()
+                if ot is not None and BlacklistedToken.objects.filter(token=ot).exists():
+                    raise TokenError('Token is blacklisted.')
+                user = User.objects.select_for_update().get(pk=user_id, is_active=True)
+                # Fail closed: if blacklisting fails for any reason, abort transaction and reject refresh.
                 old_refresh.blacklist()
-            except Exception:
-                pass
-
-            resp = Response({'access': str(new_refresh.access_token)}, status=status.HTTP_200_OK)
-            set_refresh_cookie(resp, str(new_refresh))
-            return resp
+                new_refresh = RefreshToken.for_user(user)
         except (TokenError, User.DoesNotExist):
             resp = Response({'detail': 'Invalid or expired refresh token.'}, status=status.HTTP_401_UNAUTHORIZED)
             clear_refresh_cookie(resp)
             return resp
+        except Exception:
+            logger.exception('Failed to atomically rotate/blacklist refresh token')
+            return Response(
+                {'detail': 'Authentication service temporarily unavailable.'},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        resp = Response({'access': str(new_refresh.access_token)}, status=status.HTTP_200_OK)
+        set_refresh_cookie(resp, str(new_refresh))
+        return resp
 
 
 class LogoutView(APIView):

@@ -61,35 +61,106 @@ def _is_transient_error(exc: Exception) -> bool:
     )
 
 
-def enforce_daily_token_quota(user) -> None:
-    """Reject requests if an authenticated user exceeded daily token quota."""
+def reserve_daily_token_quota(user, *, estimated_tokens: int | None = None):
+    """Atomically reserve estimated tokens BEFORE an LLM call (prevents concurrent TOCTOU overshoot)."""
     if user is None or not getattr(user, 'is_authenticated', False):
-        return
+        return None
     if getattr(user, 'is_staff', False) or getattr(user, 'is_superuser', False):
-        return
+        return None
 
     cfg = get_gemini_config()
     if cfg.daily_token_quota <= 0:
-        return
+        return None
 
+    from django.conf import settings
     from django.db import transaction
 
-    from api.models import TokenUsage, User
+    from api.models import AIQuotaReservation, TokenUsage, User
 
-    since = timezone.now() - timedelta(hours=24)
-    # Row-lock the learner record inside a short transaction so concurrent AI requests
-    # on InnoDB/MySQL cannot race past the daily token cap simultaneously.
+    now = timezone.now()
+    since = now - timedelta(hours=24)
+    reserve_amt = max(
+        0,
+        int(
+            estimated_tokens
+            if estimated_tokens is not None
+            else getattr(settings, 'AI_DEFAULT_QUOTA_RESERVATION_TOKENS', 4096)
+        ),
+    )
+    ttl_seconds = max(60, int(getattr(settings, 'AI_QUOTA_RESERVATION_TTL_SECONDS', 600)))
+
     with transaction.atomic():
         User.objects.select_for_update().filter(pk=user.pk).first()
+        # Reap stale reservations whose worker crashed mid-call.
+        AIQuotaReservation.objects.filter(
+            user=user,
+            status=AIQuotaReservation.Status.RESERVED,
+            expires_at__lte=now,
+        ).update(status=AIQuotaReservation.Status.RELEASED, settled_at=now)
+
         totals = TokenUsage.objects.filter(user=user, created_at__gte=since).aggregate(
             inp=Sum('input_tokens'),
             out=Sum('output_tokens'),
         )
         used = (totals['inp'] or 0) + (totals['out'] or 0)
-        if used >= cfg.daily_token_quota:
+        pending = (
+            AIQuotaReservation.objects.filter(
+                user=user,
+                status=AIQuotaReservation.Status.RESERVED,
+                expires_at__gt=now,
+            ).aggregate(est=Sum('estimated_tokens'))['est']
+            or 0
+        )
+        if used + pending + reserve_amt > cfg.daily_token_quota and (used + pending) >= cfg.daily_token_quota:
             raise AIQuotaExceededError(
                 f'Daily AI token quota exceeded ({used}/{cfg.daily_token_quota}). Please try again tomorrow.'
             )
+        if used + pending + reserve_amt > cfg.daily_token_quota:
+            raise AIQuotaExceededError(
+                f'Daily AI token quota reserved/reached ({used + pending}/{cfg.daily_token_quota}). Please try again tomorrow.'
+            )
+        return AIQuotaReservation.objects.create(
+            user=user,
+            estimated_tokens=reserve_amt,
+            status=AIQuotaReservation.Status.RESERVED,
+            expires_at=now + timedelta(seconds=ttl_seconds),
+        )
+
+
+def settle_token_quota(reservation, actual_tokens: int) -> None:
+    if reservation is None:
+        return
+    try:
+        from api.models import AIQuotaReservation
+
+        AIQuotaReservation.objects.filter(pk=reservation.pk).update(
+            actual_tokens=max(0, int(actual_tokens)),
+            status=AIQuotaReservation.Status.SETTLED,
+            settled_at=timezone.now(),
+        )
+    except Exception:
+        logger.warning('Failed to settle AIQuotaReservation %s', reservation.pk, exc_info=True)
+
+
+def release_token_quota(reservation) -> None:
+    if reservation is None:
+        return
+    try:
+        from api.models import AIQuotaReservation
+
+        AIQuotaReservation.objects.filter(pk=reservation.pk, status=AIQuotaReservation.Status.RESERVED).update(
+            status=AIQuotaReservation.Status.RELEASED,
+            settled_at=timezone.now(),
+        )
+    except Exception:
+        logger.warning('Failed to release AIQuotaReservation %s', reservation.pk, exc_info=True)
+
+
+def enforce_daily_token_quota(user) -> None:
+    """Reject requests if an authenticated user exceeded daily token quota (includes active reservations)."""
+    res = reserve_daily_token_quota(user, estimated_tokens=0)
+    if res is not None:
+        release_token_quota(res)
 
 
 def get_chat_model(
@@ -192,8 +263,11 @@ def invoke_text(
     max_output_tokens: int = 4096,
     metadata: dict[str, Any] | None = None,
 ) -> tuple[str, dict[str, Any]]:
-    """Invoke a LangChain ChatPromptTemplate -> Gemini model with telemetry & retries."""
-    enforce_daily_token_quota(user)
+    """Invoke a LangChain ChatPromptTemplate -> Gemini model with telemetry, reservation & retries."""
+    reservation = reserve_daily_token_quota(
+        user,
+        estimated_tokens=min(max_output_tokens, 4096),
+    )
     cfg = get_gemini_config()
     model_name = model or cfg.default_model
     llm = get_chat_model(model=model_name, temperature=temperature, max_output_tokens=max_output_tokens)
@@ -207,11 +281,16 @@ def invoke_text(
     )
     chain = prompt | llm
 
-    msg = _execute_with_retry(
-        lambda: chain.invoke(variables, config={'callbacks': [handler]}),
-        handler=handler,
-        max_retries=cfg.max_retries,
-    )
+    try:
+        msg = _execute_with_retry(
+            lambda: chain.invoke(variables, config={'callbacks': [handler]}),
+            handler=handler,
+            max_retries=cfg.max_retries,
+        )
+    except Exception:
+        release_token_quota(reservation)
+        raise
+    settle_token_quota(reservation, handler.total_input_tokens + handler.total_output_tokens)
     text = _content_to_text(getattr(msg, 'content', msg)).strip()
     meta = {
         'provider': cfg.provider,
@@ -238,7 +317,10 @@ def invoke_structured(
     metadata: dict[str, Any] | None = None,
 ) -> tuple[T, dict[str, Any]]:
     """Invoke an LCEL structured-output chain validated against a Pydantic v2 schema."""
-    enforce_daily_token_quota(user)
+    reservation = reserve_daily_token_quota(
+        user,
+        estimated_tokens=min(max_output_tokens, 4096),
+    )
     cfg = get_gemini_config()
     model_name = model or cfg.default_model
     llm = get_chat_model(model=model_name, temperature=temperature, max_output_tokens=max_output_tokens)
@@ -253,11 +335,16 @@ def invoke_structured(
     structured_llm = llm.with_structured_output(schema)
     chain = prompt | structured_llm
 
-    result = _execute_with_retry(
-        lambda: chain.invoke(variables, config={'callbacks': [handler]}),
-        handler=handler,
-        max_retries=cfg.max_retries,
-    )
+    try:
+        result = _execute_with_retry(
+            lambda: chain.invoke(variables, config={'callbacks': [handler]}),
+            handler=handler,
+            max_retries=cfg.max_retries,
+        )
+    except Exception:
+        release_token_quota(reservation)
+        raise
+    settle_token_quota(reservation, handler.total_input_tokens + handler.total_output_tokens)
     if not isinstance(result, schema):
         result = schema.model_validate(result)
 

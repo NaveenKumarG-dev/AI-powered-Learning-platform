@@ -1,6 +1,6 @@
 """Enrollment, progress, roadmap, achievement, activity log, and dashboard views."""
 
-from django.db.models import Avg, Sum
+from django.db.models import Avg, Q, Sum
 from django.utils import timezone
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters, permissions, status, viewsets
@@ -93,17 +93,20 @@ class EnrollmentViewSet(viewsets.ModelViewSet):
         except Exception as exc:
             return ai_error_response(exc)
 
-        first_module = enrollment.course.modules.first()
-        first_lesson = first_module.lessons.first() if first_module else None
+        first_module = enrollment.personalized_modules.order_by('order').first()
+        first_lesson = first_module.lessons.order_by('order').first() if first_module else None
         if first_lesson:
             Resource.objects.update_or_create(
                 lesson=first_lesson,
+                enrollment=enrollment,
+                owner=request.user,
                 resource_type=Resource.ResourceType.MINDMAP,
                 title=f'Course Mind Map: {course_title}',
                 defaults={
                     'content_json': mindmap_data,
                     'is_generated': True,
                     'generation_provider': 'google_gemini',
+                    'is_quarantined': False,
                 },
             )
 
@@ -139,7 +142,10 @@ class QuestionViewSet(viewsets.ModelViewSet):
         if user.is_staff or user.is_superuser:
             return qs
         enrolled_ids = Enrollment.objects.filter(user=user).values_list('course_id', flat=True)
-        return qs.filter(course_id__in=enrolled_ids)
+        return qs.filter(
+            Q(enrollment__user=user)
+            | Q(enrollment__isnull=True, is_quarantined=False, course_id__in=enrolled_ids)
+        )
 
 
 class QuizAttemptViewSet(viewsets.ReadOnlyModelViewSet):
@@ -221,7 +227,13 @@ class LessonProgressViewSet(viewsets.ReadOnlyModelViewSet):
             return Response({'detail': 'Enrollment not found.'}, status=status.HTTP_404_NOT_FOUND)
 
         lesson = Lesson.objects.select_related('module').filter(id=lesson_id).first()
-        if not lesson or lesson.module.course_id != enrollment.course_id:
+        if (
+            not lesson
+            or lesson.is_quarantined
+            or lesson.module.course_id != enrollment.course_id
+            or (lesson.enrollment_id is not None and lesson.enrollment_id != enrollment.id)
+            or (lesson.module.enrollment_id is not None and lesson.module.enrollment_id != enrollment.id)
+        ):
             return Response({'detail': 'Lesson not found for this enrollment.'}, status=status.HTTP_404_NOT_FOUND)
 
         if is_completed:
@@ -334,7 +346,12 @@ class StudyHeartbeatView(APIView):
 
         lesson = None
         if lesson_id:
-            lesson = Lesson.objects.filter(pk=lesson_id, module__course=enrollment.course).first()
+            lesson = (
+                Lesson.objects.select_related('module')
+                .filter(pk=lesson_id, module__course=enrollment.course, is_quarantined=False)
+                .filter(Q(enrollment=enrollment) | Q(enrollment__isnull=True, module__enrollment__isnull=True))
+                .first()
+            )
 
         data = record_study_heartbeat(enrollment=enrollment, lesson=lesson, seconds_delta=seconds_delta)
         return Response(data, status=status.HTTP_200_OK)

@@ -45,6 +45,7 @@ REST_FRAMEWORK = {
         'ai_generation': '10000/hour',
         'ai_chat': '10000/hour',
         'media_generation': '10000/hour',
+        'media_polling': '10000/min',
         'code_execution': '10000/hour',
     },
 }
