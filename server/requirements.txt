@@ -22,9 +22,10 @@ google-genai==1.66.0
 pydantic==2.12.5
 numpy==2.4.4
 
-# Media generation & safe HTTP utilities (edge-tts kept strictly for legacy test import compatibility;
-# runtime TTS uses centralized GeminiTTSService)
-edge-tts==7.2.8
+# Media generation, scientific plots, syntax highlighting & safe HTTP utilities
+# (runtime TTS uses centralized GeminiTTSService; edge-tts removed as dead)
+matplotlib==3.10.8
+pygments==2.20.0
 pillow==13.0.0
 requests==2.33.1
 playwright==1.58.0

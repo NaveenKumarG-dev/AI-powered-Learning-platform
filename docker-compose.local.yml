@@ -1,0 +1,23 @@
+# Local HTTP Compose override (IND-04).
+# Keeps docker-compose.yml strictly hardened for HTTPS production while enabling local testing:
+#   docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
+services:
+  server:
+    environment:
+      DJANGO_ENV: development
+      DEBUG: "true"
+      AUTH_COOKIE_SECURE: "false"
+      ALLOWED_HOSTS: "localhost,127.0.0.1,server"
+      CORS_ALLOWED_ORIGINS: "http://localhost:5173,http://127.0.0.1:5173"
+      CSRF_TRUSTED_ORIGINS: "http://localhost:5173,http://127.0.0.1:5173"
+      REDIS_CACHE_URL: "redis://redis:6379/2"
+      MEDIA_DISPATCH_MODE: "celery"
+      MEDIA_ALLOW_LOCAL_THREAD: "false"
+
+  worker:
+    environment:
+      DJANGO_ENV: development
+      DEBUG: "true"
+      REDIS_CACHE_URL: "redis://redis:6379/2"
+      MEDIA_DISPATCH_MODE: "celery"
+      MEDIA_ALLOW_LOCAL_THREAD: "false"
