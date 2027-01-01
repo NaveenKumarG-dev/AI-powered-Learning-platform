@@ -1,7 +1,10 @@
+"""Relational Django ORM models designed for MySQL 8.x."""
+
 import uuid
 
 from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.db import models
+from django.db.models import Q
 
 
 # ---------------------------------------------------------------------------
@@ -23,14 +26,19 @@ class UserManager(BaseUserManager):
     def create_superuser(self, email, full_name, password=None, **extra_fields):
         extra_fields.setdefault('is_staff', True)
         extra_fields.setdefault('is_superuser', True)
+        if extra_fields.get('is_staff') is not True:
+            raise ValueError('Superuser must have is_staff=True.')
+        if extra_fields.get('is_superuser') is not True:
+            raise ValueError('Superuser must have is_superuser=True.')
         return self.create_user(email, full_name, password, **extra_fields)
 
 
 # ===========================================================================
-# 1. User
+# 1. User & PasswordResetToken
 # ===========================================================================
+
 class User(AbstractUser):
-    """Custom user model – email-based login, no username."""
+    """Custom user model — email-based login, no username."""
 
     username = None
     email = models.EmailField(unique=True)
@@ -62,6 +70,24 @@ class User(AbstractUser):
         return self.email
 
 
+class PasswordResetToken(models.Model):
+    """Single-use expiring password reset token (stored as SHA-256 hash only)."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='password_reset_tokens')
+    token_hash = models.CharField(max_length=64, unique=True, db_index=True)
+    expires_at = models.DateTimeField(db_index=True)
+    used_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'password_reset_tokens'
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f'PasswordResetToken({self.user_id})'
+
+
 # ===========================================================================
 # 2. LearningProfile
 # ===========================================================================
@@ -83,9 +109,7 @@ class LearningProfile(models.Model):
         MODERATE = 'moderate', 'Moderate'
         FAST = 'fast', 'Fast'
 
-    user = models.OneToOneField(
-        User, on_delete=models.CASCADE, related_name='learning_profile',
-    )
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='learning_profile')
     preferred_style = models.CharField(
         max_length=20, choices=LearningStyle.choices, default=LearningStyle.SUMMARY,
     )
@@ -95,21 +119,10 @@ class LearningProfile(models.Model):
     pace_preference = models.CharField(
         max_length=10, choices=PacePreference.choices, default=PacePreference.MODERATE,
     )
-    quiz_preference = models.BooleanField(
-        default=True, help_text='Whether user prefers frequent quizzes',
-    )
-    attention_span_minutes = models.PositiveIntegerField(
-        default=25, help_text='Estimated attention span in minutes',
-    )
-    
-    # Podcast preferences
-    podcast_enabled = models.BooleanField(
-        default=True, help_text='Enable audio podcast generation for topics',
-    )
-    podcast_auto_generate = models.BooleanField(
-        default=False, help_text='Automatically generate podcasts for new topics',
-    )
-    
+    quiz_preference = models.BooleanField(default=True)
+    attention_span_minutes = models.PositiveIntegerField(default=25)
+    podcast_enabled = models.BooleanField(default=True)
+    podcast_auto_generate = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -125,15 +138,8 @@ class LearningProfile(models.Model):
 # ===========================================================================
 
 class Course(models.Model):
-    """
-    Represents both broad topics and individual sub-topics.
-    
-    Broad topics (is_sub_topic=False) like "AI & Machine Learning" cannot be learned directly.
-    Sub-topics (is_sub_topic=True) like "Linear Regression" are the actual learnable units.
-    
-    When a user tries to enroll in a broad topic, the platform will suggest
-    individual sub-topics they can learn instead.
-    """
+    """Represents both broad topics (is_sub_topic=False) and learnable sub-topics."""
+
     CATEGORY_CHOICES = [
         ('web_dev', 'Web Development'),
         ('data_science', 'Data Science'),
@@ -146,55 +152,28 @@ class Course(models.Model):
         ('blockchain', 'Blockchain'),
         ('other', 'Other'),
     ]
-    
+
     DIFFICULTY_CHOICES = [
         ('beginner', 'Beginner'),
         ('intermediate', 'Intermediate'),
         ('advanced', 'Advanced'),
     ]
-    
-    name = models.CharField(max_length=255, db_index=True)  # Keep for backward compatibility
+
+    name = models.CharField(max_length=255, db_index=True)
     title = models.CharField(max_length=255, db_index=True, default='')
     description = models.TextField(blank=True, default='')
     category = models.CharField(max_length=50, choices=CATEGORY_CHOICES, default='other', db_index=True)
     difficulty_level = models.CharField(max_length=20, choices=DIFFICULTY_CHOICES, default='beginner')
-    estimated_duration = models.PositiveIntegerField(
-        default=60, help_text='Estimated duration in minutes'
-    )
-    thumbnail = models.URLField(blank=True, default='', help_text='URL to course thumbnail image')
+    estimated_duration = models.PositiveIntegerField(default=60, help_text='Estimated duration in minutes')
+    thumbnail = models.URLField(blank=True, default='')
     is_popular = models.BooleanField(default=False, db_index=True)
-    
-    # New fields for sub-topic structure
-    is_sub_topic = models.BooleanField(
-        default=True, 
-        help_text='True if this is a learnable sub-topic, False if broad topic category'
-    )
-    parent_topic_name = models.CharField(
-        max_length=255, 
-        blank=True, 
-        default='',
-        help_text='Name of the broad topic this sub-topic belongs to (e.g., "AI & Machine Learning")'
-    )
-    prerequisites = models.JSONField(
-        default=list,
-        blank=True,
-        help_text='List of prerequisite sub-topic names or IDs'
-    )
-    learning_objectives = models.JSONField(
-        default=list,
-        blank=True,
-        help_text='List of specific learning objectives for this sub-topic'
-    )
-    
+    is_sub_topic = models.BooleanField(default=True, db_index=True)
+    parent_topic_name = models.CharField(max_length=255, blank=True, default='', db_index=True)
+    prerequisites = models.JSONField(default=list, blank=True)
+    learning_objectives = models.JSONField(default=list, blank=True)
     created_by = models.ForeignKey(
-        User, 
-        on_delete=models.SET_NULL, 
-        null=True, 
-        blank=True,
-        related_name='created_courses',
-        help_text='User who created this course'
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='created_courses',
     )
-    
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -204,6 +183,7 @@ class Course(models.Model):
         indexes = [
             models.Index(fields=['category', 'is_popular']),
             models.Index(fields=['-created_at']),
+            models.Index(fields=['is_sub_topic', 'parent_topic_name']),
         ]
 
     def __str__(self):
@@ -215,14 +195,18 @@ class Course(models.Model):
 # ===========================================================================
 
 class Achievement(models.Model):
+    CATEGORY_CHOICES = [
+        ('completion', 'Completion'),
+        ('streak', 'Streak'),
+        ('mastery', 'Mastery'),
+        ('engagement', 'Engagement'),
+    ]
+
     name = models.CharField(max_length=100, unique=True)
     description = models.TextField()
-    icon = models.CharField(
-        max_length=50, help_text='Emoji or icon identifier e.g. lightning, target, fire',
-    )
-    criteria = models.JSONField(
-        help_text='JSON criteria for auto-awarding, e.g. {"type":"modules_per_day","threshold":3}',
-    )
+    icon = models.CharField(max_length=50)
+    category = models.CharField(max_length=20, choices=CATEGORY_CHOICES, default='completion', db_index=True)
+    criteria = models.JSONField(default=dict)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -246,7 +230,7 @@ class Enrollment(models.Model):
         ACTIVE = 'active', 'Active'
         COMPLETED = 'completed', 'Completed'
         PAUSED = 'paused', 'Paused'
-    
+
     class StudyMethod(models.TextChoices):
         REAL_WORLD = 'real_world', 'Real-world Examples'
         THEORY_DEPTH = 'theory_depth', 'Theory Depth'
@@ -256,52 +240,32 @@ class Enrollment(models.Model):
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='enrollments')
     course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='enrollments')
     learning_style_override = models.CharField(
-        max_length=20,
-        choices=LearningProfile.LearningStyle.choices,
-        blank=True,
-        default='',
-        help_text='Per-course learning style override',
+        max_length=20, choices=LearningProfile.LearningStyle.choices, blank=True, default='',
     )
     diagnosed_level = models.CharField(
-        max_length=15,
-        choices=KnowledgeLevel.choices,
-        default=KnowledgeLevel.BEGINNER,
-        help_text='Level determined by diagnostic assessment',
+        max_length=15, choices=KnowledgeLevel.choices, default=KnowledgeLevel.BEGINNER,
     )
     study_method_preference = models.CharField(
-        max_length=20,
-        choices=StudyMethod.choices,
-        default=StudyMethod.REAL_WORLD,
-        help_text='How the student prefers to learn (affects syllabus generation)',
+        max_length=20, choices=StudyMethod.choices, default=StudyMethod.REAL_WORLD,
     )
-    custom_study_method = models.TextField(
-        blank=True,
-        default='',
-        help_text='Custom study method description when study_method_preference is "custom"',
-    )
-    ai_system_prompt = models.TextField(
-        blank=True,
-        default='',
-        help_text='AI-generated system prompt personalized to the user\'s learning style for this enrollment. '
-                  'Used as the LLM system instruction for notes and audio generation (not quiz).',
-    )
-    assessment_questions_count = models.PositiveIntegerField(
-        null=True,
-        blank=True,
-        help_text='Number of questions in the pre-knowledge assessment (determined by LLM based on complexity)',
-    )
+    custom_study_method = models.TextField(blank=True, default='')
+    ai_system_prompt = models.TextField(blank=True, default='')
+    assessment_questions_count = models.PositiveIntegerField(null=True, blank=True)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.ACTIVE)
-    overall_progress = models.DecimalField(
-        max_digits=5, decimal_places=2, default=0.00,
-        help_text='Percentage 0.00–100.00',
-    )
+    overall_progress = models.DecimalField(max_digits=5, decimal_places=2, default=0.00)
     total_study_time_minutes = models.PositiveIntegerField(default=0)
     enrolled_at = models.DateTimeField(auto_now_add=True)
     completed_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         db_table = 'enrollments'
-        unique_together = ['user', 'course']
+        constraints = [
+            models.UniqueConstraint(fields=['user', 'course'], name='uniq_enrollment_user_course'),
+            models.CheckConstraint(
+                condition=Q(overall_progress__gte=0) & Q(overall_progress__lte=100),
+                name='chk_enrollment_progress_range',
+            ),
+        ]
         indexes = [
             models.Index(fields=['user', 'status']),
         ]
@@ -311,7 +275,7 @@ class Enrollment(models.Model):
 
 
 # ===========================================================================
-# 6. Module
+# 6. Module & Lesson & LessonProgress
 # ===========================================================================
 
 class Module(models.Model):
@@ -323,52 +287,49 @@ class Module(models.Model):
     course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='modules')
     title = models.CharField(max_length=255)
     description = models.TextField(blank=True, default='')
-    order = models.PositiveIntegerField(help_text='Position in the course sequence')
+    order = models.PositiveIntegerField()
     difficulty_level = models.CharField(
         max_length=15, choices=DifficultyLevel.choices, default=DifficultyLevel.BEGINNER,
     )
     estimated_duration_minutes = models.PositiveIntegerField(default=60)
-    is_generated = models.BooleanField(default=False, help_text='True if AI-generated from roadmap')
+    is_generated = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         db_table = 'modules'
         ordering = ['order']
-        unique_together = ['course', 'order']
+        constraints = [
+            models.UniqueConstraint(fields=['course', 'order'], name='uniq_module_course_order'),
+        ]
 
     def __str__(self):
         return f'{self.course.name} – {self.title}'
 
 
-# ===========================================================================
-# 7. Lesson
-# ===========================================================================
-
 class Lesson(models.Model):
     module = models.ForeignKey(Module, on_delete=models.CASCADE, related_name='lessons')
     title = models.CharField(max_length=255)
-    content = models.TextField(
-        blank=True, default='', help_text='AI-generated lesson content (Markdown/HTML)',
-    )
+    content = models.TextField(blank=True, default='')
     order = models.PositiveIntegerField()
     estimated_duration_minutes = models.PositiveIntegerField(default=15)
     created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         db_table = 'lessons'
         ordering = ['order']
-        unique_together = ['module', 'order']
+        constraints = [
+            models.UniqueConstraint(fields=['module', 'order'], name='uniq_lesson_module_order'),
+        ]
+        indexes = [
+            models.Index(fields=['module', 'title']),
+        ]
 
     def __str__(self):
         return f'{self.module.title} – {self.title}'
 
 
-# ===========================================================================
-# 7b. LessonProgress (Topic Completion Tracking)
-# ===========================================================================
-
 class LessonProgress(models.Model):
-    """Track user's progress/completion status for individual lessons/topics"""
     enrollment = models.ForeignKey(
         Enrollment, on_delete=models.CASCADE, related_name='lesson_progresses',
     )
@@ -383,17 +344,19 @@ class LessonProgress(models.Model):
 
     class Meta:
         db_table = 'lesson_progress'
-        unique_together = ['enrollment', 'lesson']
+        constraints = [
+            models.UniqueConstraint(fields=['enrollment', 'lesson'], name='uniq_lesson_progress'),
+        ]
         indexes = [
             models.Index(fields=['enrollment', 'is_completed']),
         ]
 
     def __str__(self):
-        return f'{self.enrollment.user.email} – {self.lesson.title} ({"✓" if self.is_completed else "○"})'
+        return f'{self.enrollment.user.email} – {self.lesson.title}'
 
 
 # ===========================================================================
-# 8. Resource
+# 7. Resource
 # ===========================================================================
 
 class Resource(models.Model):
@@ -412,27 +375,14 @@ class Resource(models.Model):
     lesson = models.ForeignKey(Lesson, on_delete=models.CASCADE, related_name='resources')
     resource_type = models.CharField(max_length=15, choices=ResourceType.choices)
     title = models.CharField(max_length=255)
-    content_text = models.TextField(
-        blank=True, default='',
-        help_text='Text content (for notes, scripts, mindmap data)',
-    )
-    content_json = models.JSONField(
-        null=True, blank=True,
-        help_text='Structured content (video scripts with scenes, mindmap nodes)',
-    )
-    file = models.FileField(
-        upload_to='resources/%Y/%m/', blank=True, null=True,
-        help_text='For binary files: PDFs, PPTs, videos, audio, images',
-    )
+    content_text = models.TextField(blank=True, default='')
+    content_json = models.JSONField(null=True, blank=True)
+    file = models.FileField(upload_to='resources/%Y/%m/', blank=True, null=True)
     file_size_bytes = models.PositiveIntegerField(null=True, blank=True)
-    duration_seconds = models.PositiveIntegerField(
-        null=True, blank=True, help_text='For audio/video resources',
-    )
+    duration_seconds = models.PositiveIntegerField(null=True, blank=True)
     is_generated = models.BooleanField(default=False)
-    generation_model = models.CharField(
-        max_length=100, blank=True, default='',
-        help_text='e.g. llama3:8b-instruct-q4_K_M, stable-diffusion-v1-5',
-    )
+    generation_provider = models.CharField(max_length=50, blank=True, default='')
+    generation_model = models.CharField(max_length=100, blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -446,7 +396,88 @@ class Resource(models.Model):
 
 
 # ===========================================================================
-# 9. Question
+# 8. DocumentChunk (MySQL-backed RAG vector index with access metadata)
+# ===========================================================================
+
+class DocumentChunk(models.Model):
+    """Stores chunked authoritative lesson text + Gemini embeddings in MySQL.
+
+    Pre-filtering by ``course_id`` / ``lesson_id`` in SQL before cosine ranking
+    guarantees strict user/enrollment access control with zero extra DB services.
+    """
+
+    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='document_chunks')
+    module = models.ForeignKey(
+        Module, on_delete=models.CASCADE, related_name='document_chunks', null=True, blank=True,
+    )
+    lesson = models.ForeignKey(Lesson, on_delete=models.CASCADE, related_name='document_chunks')
+    topic_name = models.CharField(max_length=255, db_index=True)
+    chunk_index = models.PositiveIntegerField()
+    content = models.TextField()
+    content_hash = models.CharField(max_length=64, db_index=True)
+    embedding_model = models.CharField(max_length=100)
+    embedding = models.JSONField(default=list)
+    metadata = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'document_chunks'
+        ordering = ['lesson_id', 'chunk_index']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['lesson', 'chunk_index', 'embedding_model'],
+                name='uniq_chunk_lesson_idx_model',
+            ),
+        ]
+        indexes = [
+            models.Index(fields=['course', 'lesson']),
+            models.Index(fields=['lesson', 'content_hash']),
+        ]
+
+    def __str__(self):
+        return f'Chunk({self.lesson_id}#{self.chunk_index})'
+
+
+# ===========================================================================
+# 9. DiagnosticSession (server-side authoritative pre-assessment)
+# ===========================================================================
+
+class DiagnosticSession(models.Model):
+    """Persists generated diagnostic questions & answer keys server-side.
+
+    Learners only receive question text, topic, options, and difficulty_hint;
+    correct_answer_index stays strictly on the server until after grading.
+    """
+
+    class Status(models.TextChoices):
+        OPEN = 'open', 'Open'
+        SUBMITTED = 'submitted', 'Submitted'
+        EXPIRED = 'expired', 'Expired'
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='diagnostic_sessions')
+    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='diagnostic_sessions')
+    questions_data = models.JSONField(default=list)
+    question_count_reasoning = models.TextField(blank=True, default='')
+    status = models.CharField(max_length=15, choices=Status.choices, default=Status.OPEN, db_index=True)
+    expires_at = models.DateTimeField(db_index=True)
+    submitted_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'diagnostic_sessions'
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['user', 'course', 'status']),
+        ]
+
+    def __str__(self):
+        return f'DiagnosticSession({self.id})'
+
+
+# ===========================================================================
+# 10. Question, QuizAttempt, QuizAnswer
 # ===========================================================================
 
 class Question(models.Model):
@@ -463,18 +494,17 @@ class Question(models.Model):
 
     course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='questions')
     module = models.ForeignKey(
-        Module, on_delete=models.CASCADE, related_name='questions',
-        null=True, blank=True,
-        help_text='Null for diagnostic questions, set for topic/final quizzes',
+        Module, on_delete=models.CASCADE, related_name='questions', null=True, blank=True,
+    )
+    lesson = models.ForeignKey(
+        Lesson, on_delete=models.CASCADE, related_name='questions', null=True, blank=True,
     )
     question_type = models.CharField(max_length=15, choices=QuestionType.choices)
     difficulty = models.CharField(max_length=15, choices=Difficulty.choices)
     question_text = models.TextField()
-    options = models.JSONField(help_text='List of option strings, e.g. ["A","B","C","D"]')
-    correct_answer_index = models.PositiveSmallIntegerField(
-        help_text='0-based index into options list',
-    )
-    explanation = models.TextField(blank=True, default='', help_text='Explanation of correct answer')
+    options = models.JSONField(help_text='List of option strings')
+    correct_answer_index = models.PositiveSmallIntegerField()
+    explanation = models.TextField(blank=True, default='')
     is_generated = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -483,15 +513,12 @@ class Question(models.Model):
         indexes = [
             models.Index(fields=['course', 'question_type']),
             models.Index(fields=['module', 'question_type']),
+            models.Index(fields=['lesson', 'question_type']),
         ]
 
     def __str__(self):
         return f'[{self.question_type}] {self.question_text[:60]}'
 
-
-# ===========================================================================
-# 10. QuizAttempt
-# ===========================================================================
 
 class QuizAttempt(models.Model):
     class AttemptType(models.TextChoices):
@@ -503,22 +530,17 @@ class QuizAttempt(models.Model):
         Enrollment, on_delete=models.CASCADE, related_name='quiz_attempts',
     )
     module = models.ForeignKey(
-        Module, on_delete=models.CASCADE, related_name='quiz_attempts',
-        null=True, blank=True, help_text='Set for topic quizzes, null for diagnostic',
+        Module, on_delete=models.CASCADE, related_name='quiz_attempts', null=True, blank=True,
     )
     lesson = models.ForeignKey(
-        Lesson, on_delete=models.CASCADE, related_name='quiz_attempts',
-        null=True, blank=True, help_text='Set for topic quizzes to identify specific topic/lesson',
+        Lesson, on_delete=models.CASCADE, related_name='quiz_attempts', null=True, blank=True,
     )
     attempt_type = models.CharField(max_length=15, choices=AttemptType.choices)
     score_percent = models.DecimalField(max_digits=5, decimal_places=2, default=0.00)
     total_questions = models.PositiveSmallIntegerField(default=0)
     correct_answers = models.PositiveSmallIntegerField(default=0)
     time_taken_seconds = models.PositiveIntegerField(null=True, blank=True)
-    weak_areas = models.JSONField(
-        default=list, blank=True,
-        help_text='List of weak area strings from AI evaluation',
-    )
+    weak_areas = models.JSONField(default=list, blank=True)
     started_at = models.DateTimeField(auto_now_add=True)
     completed_at = models.DateTimeField(null=True, blank=True)
 
@@ -532,10 +554,6 @@ class QuizAttempt(models.Model):
         return f'{self.enrollment} – {self.attempt_type} ({self.score_percent}%)'
 
 
-# ===========================================================================
-# 11. QuizAnswer
-# ===========================================================================
-
 class QuizAnswer(models.Model):
     attempt = models.ForeignKey(
         QuizAttempt, on_delete=models.CASCADE, related_name='answers',
@@ -543,22 +561,22 @@ class QuizAnswer(models.Model):
     question = models.ForeignKey(
         Question, on_delete=models.CASCADE, related_name='user_answers',
     )
-    selected_option_index = models.SmallIntegerField(
-        null=True, blank=True, help_text='Null if user skipped',
-    )
+    selected_option_index = models.SmallIntegerField(null=True, blank=True)
     is_correct = models.BooleanField(default=False)
     response_time_seconds = models.PositiveIntegerField(null=True, blank=True)
 
     class Meta:
         db_table = 'quiz_answers'
-        unique_together = ['attempt', 'question']
+        constraints = [
+            models.UniqueConstraint(fields=['attempt', 'question'], name='uniq_quiz_answer_attempt_q'),
+        ]
 
     def __str__(self):
         return f'Q{self.question_id} → {"✓" if self.is_correct else "✗"}'
 
 
 # ===========================================================================
-# 11b. CodingProblem
+# 11. Coding Lab
 # ===========================================================================
 
 class CodingProblem(models.Model):
@@ -572,18 +590,10 @@ class CodingProblem(models.Model):
 
     course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='coding_problems')
     module = models.ForeignKey(
-        Module,
-        on_delete=models.CASCADE,
-        related_name='coding_problems',
-        null=True,
-        blank=True,
+        Module, on_delete=models.CASCADE, related_name='coding_problems', null=True, blank=True,
     )
     lesson = models.ForeignKey(
-        Lesson,
-        on_delete=models.CASCADE,
-        related_name='coding_problems',
-        null=True,
-        blank=True,
+        Lesson, on_delete=models.CASCADE, related_name='coding_problems', null=True, blank=True,
     )
     title = models.CharField(max_length=255)
     problem_statement = models.TextField()
@@ -594,6 +604,8 @@ class CodingProblem(models.Model):
     constraints = models.JSONField(default=dict, blank=True)
     hints = models.JSONField(default=list, blank=True)
     is_generated = models.BooleanField(default=False)
+    is_verified = models.BooleanField(default=False)
+    generation_provider = models.CharField(max_length=50, blank=True, default='')
     generation_model = models.CharField(max_length=100, blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -608,10 +620,6 @@ class CodingProblem(models.Model):
     def __str__(self):
         return f'{self.title} ({self.language})'
 
-
-# ===========================================================================
-# 11c. CodingTestCase
-# ===========================================================================
 
 class CodingTestCase(models.Model):
     problem = models.ForeignKey(CodingProblem, on_delete=models.CASCADE, related_name='test_cases')
@@ -635,30 +643,25 @@ class CodingTestCase(models.Model):
         return f'{self.problem_id} test#{self.order} ({visibility})'
 
 
-# ===========================================================================
-# 11d. CodeSubmission
-# ===========================================================================
-
 class CodeSubmission(models.Model):
     class Status(models.TextChoices):
         PENDING = 'pending', 'Pending'
         RUNNING = 'running', 'Running'
         COMPLETED = 'completed', 'Completed'
         FAILED = 'failed', 'Failed'
+        DISABLED = 'disabled', 'Runner Disabled'
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='code_submissions')
     enrollment = models.ForeignKey(
-        Enrollment,
-        on_delete=models.CASCADE,
-        related_name='code_submissions',
+        Enrollment, on_delete=models.CASCADE, related_name='code_submissions',
     )
     problem = models.ForeignKey(
-        CodingProblem,
-        on_delete=models.CASCADE,
-        related_name='submissions',
+        CodingProblem, on_delete=models.CASCADE, related_name='submissions',
     )
-    language = models.CharField(max_length=20, choices=CodingProblem.Language.choices, default=CodingProblem.Language.PYTHON)
+    language = models.CharField(
+        max_length=20, choices=CodingProblem.Language.choices, default=CodingProblem.Language.PYTHON,
+    )
     source_code = models.TextField()
     status = models.CharField(max_length=15, choices=Status.choices, default=Status.PENDING)
     score_percent = models.DecimalField(max_digits=5, decimal_places=2, default=0.00)
@@ -681,22 +684,17 @@ class CodeSubmission(models.Model):
         return f'{self.user.email} -> {self.problem_id} ({self.status})'
 
 
-# ===========================================================================
-# 11e. CodeExecutionTask
-# ===========================================================================
-
 class CodeExecutionTask(models.Model):
     class Status(models.TextChoices):
         PENDING = 'pending', 'Pending'
         PROCESSING = 'processing', 'Processing'
         COMPLETED = 'completed', 'Completed'
         FAILED = 'failed', 'Failed'
+        DISABLED = 'disabled', 'Runner Disabled'
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     submission = models.OneToOneField(
-        CodeSubmission,
-        on_delete=models.CASCADE,
-        related_name='execution_task',
+        CodeSubmission, on_delete=models.CASCADE, related_name='execution_task',
     )
     status = models.CharField(max_length=15, choices=Status.choices, default=Status.PENDING)
     progress_message = models.TextField(blank=True, default='')
@@ -714,7 +712,7 @@ class CodeExecutionTask(models.Model):
 
 
 # ===========================================================================
-# 12. ModuleProgress
+# 12. ModuleProgress, LearningRoadmap, PersonalizedSyllabus
 # ===========================================================================
 
 class ModuleProgress(models.Model):
@@ -729,9 +727,7 @@ class ModuleProgress(models.Model):
     module = models.ForeignKey(
         Module, on_delete=models.CASCADE, related_name='user_progresses',
     )
-    status = models.CharField(
-        max_length=15, choices=Status.choices, default=Status.LOCKED,
-    )
+    status = models.CharField(max_length=15, choices=Status.choices, default=Status.LOCKED)
     progress_percent = models.DecimalField(max_digits=5, decimal_places=2, default=0.00)
     started_at = models.DateTimeField(null=True, blank=True)
     completed_at = models.DateTimeField(null=True, blank=True)
@@ -739,27 +735,25 @@ class ModuleProgress(models.Model):
 
     class Meta:
         db_table = 'module_progress'
-        unique_together = ['enrollment', 'module']
+        constraints = [
+            models.UniqueConstraint(fields=['enrollment', 'module'], name='uniq_module_progress'),
+            models.CheckConstraint(
+                condition=Q(progress_percent__gte=0) & Q(progress_percent__lte=100),
+                name='chk_module_progress_range',
+            ),
+        ]
 
     def __str__(self):
         return f'{self.enrollment} – {self.module.title} ({self.status})'
 
 
-# ===========================================================================
-# 13. LearningRoadmap
-# ===========================================================================
-
 class LearningRoadmap(models.Model):
     enrollment = models.ForeignKey(
         Enrollment, on_delete=models.CASCADE, related_name='roadmaps',
     )
-    version = models.PositiveIntegerField(
-        default=1, help_text='Increments when roadmap is refined after quiz',
-    )
-    roadmap_data = models.JSONField(
-        help_text='Full roadmap JSON: {"topics": [{"topic_name": "", "level": ""}]}',
-    )
-    generated_by_model = models.CharField(max_length=100, default='llama3:8b-instruct-q4_K_M')
+    version = models.PositiveIntegerField(default=1)
+    roadmap_data = models.JSONField(default=dict)
+    generated_by_model = models.CharField(max_length=100, default='gemini-2.5-flash')
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -774,50 +768,14 @@ class LearningRoadmap(models.Model):
         return f'{self.enrollment} – v{self.version}'
 
 
-# ===========================================================================
-# 13b. PersonalizedSyllabus  (per-enrollment AI-generated course structure)
-# ===========================================================================
-
 class PersonalizedSyllabus(models.Model):
-    """
-    Stores a fully personalized course syllabus generated by Ollama
-    after the initial assessment quiz. Each enrollment gets its own
-    syllabus so two users in the same course can have different content.
-
-    syllabus_data JSON schema:
-    {
-        "course_name": "...",
-        "knowledge_level": "beginner|intermediate|advanced",
-        "total_modules": N,
-        "modules": [
-            {
-                "module_name": "Module Title",
-                "description": "What this module covers...",
-                "order": 1,
-                "difficulty_level": "beginner|intermediate|advanced",
-                "estimated_duration_minutes": 30,
-                "topics": [
-                    {
-                        "topic_name": "Topic Title",
-                        "description": "What the learner will study...",
-                        "order": 1
-                    },
-                    ...
-                ]
-            },
-            ...
-        ]
-    }
-    """
     enrollment = models.OneToOneField(
         Enrollment, on_delete=models.CASCADE, related_name='syllabus',
     )
-    syllabus_data = models.JSONField(
-        help_text='Full personalized syllabus JSON with modules and topics',
-    )
-    generated_by_model = models.CharField(
-        max_length=100, default='phi3:mini',
-    )
+    syllabus_data = models.JSONField(default=dict)
+    generated_by_model = models.CharField(max_length=100, default='gemini-2.5-flash')
+    review_status = models.CharField(max_length=20, default='approved')
+    prompt_version = models.CharField(max_length=20, default='2.0.0')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -834,14 +792,11 @@ class PersonalizedSyllabus(models.Model):
 
     @property
     def total_topics(self) -> int:
-        return sum(
-            len(m.get('topics', []))
-            for m in self.syllabus_data.get('modules', [])
-        )
+        return sum(len(m.get('topics', [])) for m in self.syllabus_data.get('modules', []))
 
 
 # ===========================================================================
-# 14. UserAchievement
+# 13. UserAchievement & ActivityLog
 # ===========================================================================
 
 class UserAchievement(models.Model):
@@ -853,34 +808,37 @@ class UserAchievement(models.Model):
 
     class Meta:
         db_table = 'user_achievements'
-        unique_together = ['user', 'achievement']
+        constraints = [
+            models.UniqueConstraint(fields=['user', 'achievement'], name='uniq_user_achievement'),
+        ]
 
     def __str__(self):
         return f'{self.user.email} – {self.achievement.name}'
 
 
-# ===========================================================================
-# 15. ActivityLog
-# ===========================================================================
-
 class ActivityLog(models.Model):
     class ActivityType(models.TextChoices):
+        ACCOUNT_CREATED = 'account_created', 'Account Created'
+        LOGOUT = 'logout', 'Logged Out'
+        PROFILE_UPDATED = 'profile_updated', 'Profile Updated'
+        PREFERENCES_UPDATED = 'preferences_updated', 'Preferences Updated'
         MODULE_COMPLETED = 'module_completed', 'Module Completed'
         COURSE_STARTED = 'course_started', 'Course Started'
         ASSESSMENT_PASSED = 'assessment_passed', 'Assessment Passed'
         QUIZ_COMPLETED = 'quiz_completed', 'Quiz Completed'
         ACHIEVEMENT_EARNED = 'achievement_earned', 'Achievement Earned'
         COURSE_COMPLETED = 'course_completed', 'Course Completed'
+        PODCAST_GENERATED = 'podcast_generated', 'Podcast Generated'
+        VIDEO_GENERATED = 'video_generated', 'Video Generated'
+        MINDMAP_GENERATED = 'mindmap_generated', 'Mind Map Generated'
+        CODING_SUBMITTED = 'coding_submitted', 'Coding Submitted'
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='activity_logs')
-    activity_type = models.CharField(max_length=25, choices=ActivityType.choices)
-    title = models.CharField(max_length=255)
+    activity_type = models.CharField(max_length=30, choices=ActivityType.choices, db_index=True)
+    title = models.CharField(max_length=255, default='')
     description = models.TextField(blank=True, default='')
-    metadata = models.JSONField(
-        null=True, blank=True,
-        help_text='Extra context e.g. {"score": 85, "course_id": 1}',
-    )
-    created_at = models.DateTimeField(auto_now_add=True)
+    metadata = models.JSONField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
 
     class Meta:
         db_table = 'activity_logs'
@@ -890,11 +848,11 @@ class ActivityLog(models.Model):
         ]
 
     def __str__(self):
-        return f'{self.user.email} – {self.title}'
+        return f'{self.user.email} – {self.title or self.activity_type}'
 
 
 # ===========================================================================
-# 16. VideoTask
+# 14. Background Tasks (with explicit owner FKs for authorization)
 # ===========================================================================
 
 class VideoTask(models.Model):
@@ -903,25 +861,23 @@ class VideoTask(models.Model):
         PROCESSING = 'processing', 'Processing'
         COMPLETED = 'completed', 'Completed'
         FAILED = 'failed', 'Failed'
+        CANCELLED = 'cancelled', 'Cancelled'
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    owner = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name='video_tasks', null=True, blank=True,
+    )
     lesson = models.ForeignKey(
-        Lesson, on_delete=models.SET_NULL, related_name='video_tasks',
-        null=True, blank=True, help_text='Optional link to a lesson',
+        Lesson, on_delete=models.SET_NULL, related_name='video_tasks', null=True, blank=True,
     )
     topic = models.CharField(max_length=255)
-    status = models.CharField(
-        max_length=15, choices=Status.choices, default=Status.PENDING,
-    )
+    status = models.CharField(max_length=15, choices=Status.choices, default=Status.PENDING, db_index=True)
     progress_message = models.TextField(blank=True, default='')
-    script_data = models.JSONField(
-        null=True, blank=True, help_text='Generated script JSON from Ollama',
-    )
-    video_file = models.FileField(
-        upload_to='videos/', blank=True, null=True,
-        help_text='Final generated video file',
-    )
+    script_data = models.JSONField(null=True, blank=True)
+    video_file = models.FileField(upload_to='videos/', blank=True, null=True)
     duration_seconds = models.PositiveIntegerField(null=True, blank=True)
+    celery_task_id = models.CharField(max_length=255, blank=True, default='')
+    idempotency_key = models.CharField(max_length=128, blank=True, default='', db_index=True)
     error_message = models.TextField(blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True)
     completed_at = models.DateTimeField(null=True, blank=True)
@@ -929,51 +885,40 @@ class VideoTask(models.Model):
     class Meta:
         db_table = 'video_tasks'
         ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['owner', '-created_at']),
+        ]
 
     def __str__(self):
         return f'{self.topic} ({self.status})'
 
 
-# ===========================================================================
-# 18. CoursePlanningTask
-# ===========================================================================
-
 class CoursePlanningTask(models.Model):
-    """
-    Tracks AI-powered course planning tasks.
-    Analyzes whether a topic is broad/narrow and generates appropriate course structure.
-    """
     class Status(models.TextChoices):
         PENDING = 'pending', 'Pending'
         PROCESSING = 'processing', 'Processing'
         COMPLETED = 'completed', 'Completed'
         FAILED = 'failed', 'Failed'
+        CANCELLED = 'cancelled', 'Cancelled'
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    course_title = models.CharField(max_length=255, help_text='Title of the course/topic to plan')
-    course_description = models.TextField(help_text='Description of what should be covered')
-    category = models.CharField(
-        max_length=50, choices=Course.CATEGORY_CHOICES, default='other',
+    owner = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name='course_planning_tasks', null=True, blank=True,
     )
+    course_title = models.CharField(max_length=255)
+    course_description = models.TextField()
+    category = models.CharField(max_length=50, choices=Course.CATEGORY_CHOICES, default='other')
     difficulty_level = models.CharField(
         max_length=20, choices=Course.DIFFICULTY_CHOICES, default='beginner',
     )
-    estimated_duration = models.PositiveIntegerField(
-        default=60, help_text='Estimated duration in minutes',
-    )
-    thumbnail = models.URLField(blank=True, default='', help_text='URL to course thumbnail')
-    status = models.CharField(
-        max_length=15, choices=Status.choices, default=Status.PENDING,
-    )
+    estimated_duration = models.PositiveIntegerField(default=60)
+    thumbnail = models.URLField(blank=True, default='')
+    status = models.CharField(max_length=15, choices=Status.choices, default=Status.PENDING, db_index=True)
     progress_message = models.TextField(blank=True, default='')
-    result_data = models.JSONField(
-        null=True, blank=True, 
-        help_text='Complete course plan result from LLM (is_broad, courses, etc.)',
-    )
-    created_courses = models.JSONField(
-        null=True, blank=True,
-        help_text='IDs of courses created from this plan',
-    )
+    result_data = models.JSONField(null=True, blank=True)
+    created_courses = models.JSONField(null=True, blank=True)
+    celery_task_id = models.CharField(max_length=255, blank=True, default='')
+    idempotency_key = models.CharField(max_length=128, blank=True, default='', db_index=True)
     error_message = models.TextField(blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True)
     completed_at = models.DateTimeField(null=True, blank=True)
@@ -981,44 +926,37 @@ class CoursePlanningTask(models.Model):
     class Meta:
         db_table = 'course_planning_tasks'
         ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['owner', '-created_at']),
+        ]
 
     def __str__(self):
         return f'{self.course_title} ({self.status})'
 
 
 # ===========================================================================
-# 19. ChatHistory
+# 15. ChatHistory (scoped by enrollment & topic, stores RAG citations)
 # ===========================================================================
 
 class ChatHistory(models.Model):
-    """
-    Stores chat message history for each enrollment.
-    Each enrollment gets its own separate chat history.
-    """
     class Role(models.TextChoices):
         USER = 'user', 'User'
         ASSISTANT = 'assistant', 'Assistant'
 
     enrollment = models.ForeignKey(
         Enrollment, on_delete=models.CASCADE, related_name='chat_messages',
-        help_text='The enrollment this chat message belongs to',
     )
-    role = models.CharField(
-        max_length=10, choices=Role.choices,
-        help_text='Whether this is a user message or assistant response',
-    )
-    content = models.TextField(help_text='The actual message content')
-    topic_name = models.CharField(
-        max_length=255, blank=True, default='',
-        help_text='Optional: Which topic was being discussed',
-    )
+    role = models.CharField(max_length=10, choices=Role.choices)
+    content = models.TextField()
+    topic_name = models.CharField(max_length=255, blank=True, default='', db_index=True)
+    citations = models.JSONField(default=list, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         db_table = 'chat_history'
         ordering = ['created_at']
         indexes = [
-            models.Index(fields=['enrollment', 'created_at']),
+            models.Index(fields=['enrollment', 'topic_name', 'created_at']),
         ]
 
     def __str__(self):
@@ -1026,61 +964,49 @@ class ChatHistory(models.Model):
 
 
 # ===========================================================================
-# 20. TokenUsage  (Admin Dashboard – AI cost tracking)
+# 16. TokenUsage (centralized AI observability from LangChain callbacks)
 # ===========================================================================
 
 class TokenUsage(models.Model):
-    """
-    Records the number of tokens consumed by each AI-powered feature call.
-    Used by the Admin Dashboard to show total usage and per-user breakdowns
-    filtered by activity type.
-    """
-
     class ActivityType(models.TextChoices):
-        QUIZ              = 'quiz',              'Quiz Generation'
-        VIDEO_GENERATION  = 'video_generation',  'Video Generation'
-        MINDMAP           = 'mindmap',           'Mind Map Generation'
-        CHAT              = 'chat',              'Chat / Q&A'
-        CODING            = 'coding',            'Coding Problem'
-        NOTES             = 'notes',             'Notes Generation'
-        PODCAST           = 'podcast',           'Podcast Generation'
-        ASSESSMENT        = 'assessment',        'Assessment'
-        COURSE_PLANNING   = 'course_planning',   'Course Planning'
-        REMEDIATION       = 'remediation',       'Remediation Content'
-        DYNAMIC_SCRIPT    = 'dynamic_script',    'Dynamic Script'
+        QUIZ = 'quiz', 'Quiz Generation'
+        VIDEO_GENERATION = 'video_generation', 'Video Generation'
+        MINDMAP = 'mindmap', 'Mind Map Generation'
+        CHAT = 'chat', 'Chat / Q&A'
+        CODING = 'coding', 'Coding Problem'
+        SAMPLE_CODE = 'sample_code', 'Sample Code'
+        NOTES = 'notes', 'Notes Generation'
+        PODCAST = 'podcast', 'Podcast Generation'
+        ASSESSMENT = 'assessment', 'Assessment'
+        SYLLABUS = 'syllabus', 'Syllabus Generation'
+        COURSE_PLANNING = 'course_planning', 'Course Planning'
+        REMEDIATION = 'remediation', 'Remediation Content'
+        DYNAMIC_SCRIPT = 'dynamic_script', 'Dynamic Script'
+        CONTENT_REVIEW = 'content_review', 'Content Review'
+        EMBEDDING = 'embedding', 'RAG Embeddings'
+
+    class Status(models.TextChoices):
+        SUCCESS = 'success', 'Success'
+        ERROR = 'error', 'Error'
 
     user = models.ForeignKey(
-        User,
-        on_delete=models.CASCADE,
-        related_name='token_usages',
-        null=True,
-        blank=True,
-        help_text='User who triggered the AI call (null for system calls)',
+        User, on_delete=models.CASCADE, related_name='token_usages', null=True, blank=True,
     )
-    activity_type = models.CharField(
-        max_length=25,
-        choices=ActivityType.choices,
-        db_index=True,
+    activity_type = models.CharField(max_length=25, choices=ActivityType.choices, db_index=True)
+    provider = models.CharField(max_length=40, default='google_gemini', db_index=True)
+    model_name = models.CharField(max_length=100, blank=True, default='')
+    prompt_version = models.CharField(max_length=20, blank=True, default='')
+    input_tokens = models.PositiveIntegerField(default=0)
+    output_tokens = models.PositiveIntegerField(default=0)
+    latency_ms = models.PositiveIntegerField(default=0)
+    retry_count = models.PositiveSmallIntegerField(default=0)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.SUCCESS)
+    error_type = models.CharField(max_length=100, blank=True, default='')
+    is_estimated = models.BooleanField(
+        default=False,
+        help_text='False when reported directly by provider usage_metadata; True only for fallback estimates.',
     )
-    input_tokens = models.PositiveIntegerField(
-        default=0,
-        help_text='Number of prompt/input tokens consumed',
-    )
-    output_tokens = models.PositiveIntegerField(
-        default=0,
-        help_text='Number of completion/output tokens generated',
-    )
-    model_name = models.CharField(
-        max_length=100,
-        blank=True,
-        default='',
-        help_text='LLM model name (e.g. claude-3-5-sonnet, gpt-4o)',
-    )
-    metadata = models.JSONField(
-        null=True,
-        blank=True,
-        help_text='Extra context e.g. {"course_id": 1, "enrollment_id": 2}',
-    )
+    metadata = models.JSONField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
 
     class Meta:
@@ -1089,6 +1015,7 @@ class TokenUsage(models.Model):
         indexes = [
             models.Index(fields=['user', 'activity_type']),
             models.Index(fields=['activity_type', '-created_at']),
+            models.Index(fields=['provider', 'model_name']),
         ]
 
     @property
@@ -1097,4 +1024,4 @@ class TokenUsage(models.Model):
 
     def __str__(self):
         user_label = self.user.email if self.user else 'system'
-        return f'{user_label} – {self.activity_type} – {self.total_tokens} tokens'
+        return f'{user_label} – {self.provider}/{self.model_name} – {self.activity_type} – {self.total_tokens}'

@@ -1,11 +1,8 @@
-"""Vercel entrypoint for the Django backend.
-
-Deploying from the `server/` directory keeps the frontend Vercel project
-separate while exposing the Django WSGI application for this backend only.
-"""
+"""WSGI entrypoint for deployments rooted at ``server/``."""
 
 import os
 
+os.environ.setdefault('DJANGO_ENV', 'production')
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'server.settings')
 
 from django.core.wsgi import get_wsgi_application
