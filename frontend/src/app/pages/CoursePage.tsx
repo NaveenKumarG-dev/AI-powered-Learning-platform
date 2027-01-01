@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import {
   BookOpen,
@@ -11,11 +11,14 @@ import {
   ListTree,
 } from 'lucide-react';
 import { useAppSelector } from '../../store';
+import { enrollmentAPI, masteryAPI } from '../../services/api';
+import type { LearnerConceptMasteryItem } from '../../types/api';
 import { Badge } from '../components/ui/badge';
 import { Progress } from '../components/ui/progress';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
 import { CourseStructureDialog } from '../components/CourseStructureDialog';
+import { ConceptMasteryPanel } from '../components/ConceptMasteryPanel';
 
 export default function CoursePage() {
   const navigate = useNavigate();
@@ -25,6 +28,17 @@ export default function CoursePage() {
     (state) => state.syllabus
   );
   const [structureDialogOpen, setStructureDialogOpen] = useState(false);
+  const [masteryConcepts, setMasteryConcepts] = useState<LearnerConceptMasteryItem[]>([]);
+
+  useEffect(() => {
+    if (!eId) return;
+    enrollmentAPI.get(eId)
+      .then((enr) => enr?.course?.id ? masteryAPI.getProfile(enr.course.id) : null)
+      .then((data) => {
+        if (data?.concepts) setMasteryConcepts(data.concepts);
+      })
+      .catch(() => undefined);
+  }, [eId]);
 
   if (!syllabus) return null;
 
@@ -243,6 +257,11 @@ export default function CoursePage() {
             </button>
           );
         })}
+      </div>
+
+      {/* Concept Mastery Profile (Phase B: PQA-16) */}
+      <div className="mt-8">
+        <ConceptMasteryPanel concepts={masteryConcepts} title="Course Concept Mastery" />
       </div>
 
       {/* Course Structure Dialog */}

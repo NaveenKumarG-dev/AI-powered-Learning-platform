@@ -46,6 +46,7 @@ import { Separator } from '../components/ui/separator';
 import { cn } from '../components/ui/utils';
 import { TopicQuizOverlay } from '../components/TopicQuizOverlay';
 import { CourseStructureDialog } from '../components/CourseStructureDialog';
+import { InteractiveGuidePanel } from '../components/InteractiveGuidePanel';
 import Editor from '@monaco-editor/react';
 
 export default function TopicPage() {
@@ -144,14 +145,15 @@ export default function TopicPage() {
     activeView?.type === 'code' && activeResource?.content_json?.mode === 'sample_code';
 
   useEffect(() => {
-    if (isSampleCodeResource && activeResource?.content_json) {
-      setSampleCodeValue(activeResource.content_json.starter_code || '');
-      setSampleCodeInput(activeResource.content_json.sample_input || '');
+    const contentJson = activeResource?.content_json;
+    if (isSampleCodeResource && contentJson) {
+      setSampleCodeValue(contentJson.starter_code || '');
+      setSampleCodeInput(contentJson.sample_input || '');
       setSampleTerminalHistory(['Ready. Press Run to execute your code.']);
       setSampleSessionId(null);
       setSampleSessionRunning(false);
     }
-  }, [isSampleCodeResource, activeResource?.id]);
+  }, [isSampleCodeResource, activeResource?.id, activeResource?.content_json]);
 
   const handleRunSampleCode = async () => {
     if (!sampleCodeValue.trim()) return;
@@ -246,28 +248,15 @@ export default function TopicPage() {
   const [structureDialogOpen, setStructureDialogOpen] = useState(false);
   const [sampleCodeValue, setSampleCodeValue] = useState('');
   const [sampleCodeInput, setSampleCodeInput] = useState('');
-  const [visibleDynamicBlocks, setVisibleDynamicBlocks] = useState(0);
   const [sampleCodeRunning, setSampleCodeRunning] = useState(false);
   const [sampleTerminalHistory, setSampleTerminalHistory] = useState<string[]>(['Ready. Press Run to execute your code.']);
   const [sampleSessionId, setSampleSessionId] = useState<string | null>(null);
   const [sampleSessionRunning, setSampleSessionRunning] = useState(false);
-  const [dynamicCodeByBlock, setDynamicCodeByBlock] = useState<Record<number, string>>({});
-  const [dynamicInputByBlock, setDynamicInputByBlock] = useState<Record<number, string>>({});
-  const [dynamicCodeRunningByBlock, setDynamicCodeRunningByBlock] = useState<Record<number, boolean>>({});
-  const [dynamicTerminalHistoryByBlock, setDynamicTerminalHistoryByBlock] = useState<Record<number, string[]>>({});
-  const [dynamicSessionIdByBlock, setDynamicSessionIdByBlock] = useState<Record<number, string>>({});
-  const [dynamicSessionRunningByBlock, setDynamicSessionRunningByBlock] = useState<Record<number, boolean>>({});
-  const [quizRevealByQuestion, setQuizRevealByQuestion] = useState<Record<string, boolean>>({});
   const sampleSessionIdRef = useRef<string | null>(null);
-  const dynamicSessionIdsRef = useRef<Record<number, string>>({});
 
   useEffect(() => {
     sampleSessionIdRef.current = sampleSessionId;
   }, [sampleSessionId]);
-
-  useEffect(() => {
-    dynamicSessionIdsRef.current = dynamicSessionIdByBlock;
-  }, [dynamicSessionIdByBlock]);
 
   useEffect(() => {
     return () => {
@@ -275,10 +264,6 @@ export default function TopicPage() {
       if (sampleId) {
         codingAPI.stopInteractiveSampleCode({ session_id: sampleId }).catch(() => undefined);
       }
-
-      Object.values(dynamicSessionIdsRef.current).forEach((sessionId) => {
-        codingAPI.stopInteractiveSampleCode({ session_id: sessionId }).catch(() => undefined);
-      });
     };
   }, []);
 
@@ -298,184 +283,6 @@ export default function TopicPage() {
     setNoteTitle('');
     setNoteContent('');
     dispatch(setActiveResourceView({ moduleIndex: mIdx, topicIndex: tIdx, view: null }));
-  };
-
-  useEffect(() => {
-    if (activeView?.type !== 'dynamic-script' || !dynamicScript?.blocks?.length) {
-      setVisibleDynamicBlocks(0);
-      return;
-    }
-
-    setVisibleDynamicBlocks(1);
-    const timer = setInterval(() => {
-      setVisibleDynamicBlocks((prev) => {
-        if (prev >= dynamicScript.blocks.length) {
-          clearInterval(timer);
-          return prev;
-        }
-        return prev + 1;
-      });
-    }, 1200);
-
-    return () => clearInterval(timer);
-  }, [activeView?.type, dynamicScript?.blocks?.length]);
-
-  useEffect(() => {
-    if (!dynamicScript?.blocks?.length) return;
-
-    Object.values(dynamicSessionIdsRef.current).forEach((sessionId) => {
-      codingAPI.stopInteractiveSampleCode({ session_id: sessionId }).catch(() => undefined);
-    });
-
-    const nextCode: Record<number, string> = {};
-    const nextInput: Record<number, string> = {};
-    const nextHistory: Record<number, string[]> = {};
-    dynamicScript.blocks.forEach((block, idx) => {
-      if (block.type === 'code') {
-        nextCode[idx] = block.payload?.starter_code || block.payload?.code || 'def solve(raw_input: str) -> str:\n    return raw_input\n';
-        nextInput[idx] = block.payload?.sample_input || '';
-        nextHistory[idx] = ['Ready. Press Run to execute your code.'];
-      }
-    });
-
-    setDynamicCodeByBlock(nextCode);
-    setDynamicInputByBlock(nextInput);
-    setDynamicCodeRunningByBlock({});
-    setDynamicTerminalHistoryByBlock(nextHistory);
-    setDynamicSessionIdByBlock({});
-    setDynamicSessionRunningByBlock({});
-    setQuizRevealByQuestion({});
-  }, [dynamicScript?.title, dynamicScript?.blocks]);
-
-  const handleRunDynamicCodeBlock = async (blockIdx: number) => {
-    const sourceCode = dynamicCodeByBlock[blockIdx] || '';
-    if (!sourceCode.trim()) return;
-    setDynamicCodeRunningByBlock((prev) => ({ ...prev, [blockIdx]: true }));
-
-    let sessionId = dynamicSessionIdByBlock[blockIdx];
-    let isRunning = !!dynamicSessionRunningByBlock[blockIdx];
-    const pendingInput = dynamicInputByBlock[blockIdx] || '';
-
-    try {
-      if (!sessionId || !isRunning) {
-        setDynamicTerminalHistoryByBlock((prev) => ({
-          ...prev,
-          [blockIdx]: [...(prev[blockIdx] || []), '$ python script.py'],
-        }));
-
-        const started = await codingAPI.startInteractiveSampleCode({
-          source_code: sourceCode,
-        });
-
-        sessionId = started.session_id;
-        isRunning = started.is_running;
-
-        setDynamicSessionIdByBlock((prev) => ({ ...prev, [blockIdx]: started.session_id }));
-        setDynamicSessionRunningByBlock((prev) => ({ ...prev, [blockIdx]: started.is_running }));
-
-        if (started.output) {
-          setDynamicTerminalHistoryByBlock((prev) => ({
-            ...prev,
-            [blockIdx]: [...(prev[blockIdx] || []), started.output],
-          }));
-        }
-
-        if (!started.is_running) {
-          setDynamicSessionIdByBlock((prev) => {
-            const next = { ...prev };
-            delete next[blockIdx];
-            return next;
-          });
-          if (started.exit_code !== null) {
-            setDynamicTerminalHistoryByBlock((prev) => ({
-              ...prev,
-              [blockIdx]: [...(prev[blockIdx] || []), `[process exited with code ${started.exit_code}]`],
-            }));
-          }
-          return;
-        }
-      }
-
-      if (sessionId && (dynamicSessionRunningByBlock[blockIdx] || pendingInput.length > 0)) {
-        setDynamicTerminalHistoryByBlock((prev) => ({
-          ...prev,
-          [blockIdx]: [...(prev[blockIdx] || []), `> ${pendingInput}`],
-        }));
-
-        const result = await codingAPI.sendInteractiveSampleInput({
-          session_id: sessionId,
-          user_input: pendingInput,
-        });
-
-        if (result.output) {
-          setDynamicTerminalHistoryByBlock((prev) => ({
-            ...prev,
-            [blockIdx]: [...(prev[blockIdx] || []), result.output],
-          }));
-        }
-
-        setDynamicSessionRunningByBlock((prev) => ({ ...prev, [blockIdx]: result.is_running }));
-        if (!result.is_running) {
-          setDynamicSessionIdByBlock((prev) => {
-            const next = { ...prev };
-            delete next[blockIdx];
-            return next;
-          });
-          if (result.exit_code !== null) {
-            setDynamicTerminalHistoryByBlock((prev) => ({
-              ...prev,
-              [blockIdx]: [...(prev[blockIdx] || []), `[process exited with code ${result.exit_code}]`],
-            }));
-          }
-        }
-
-        setDynamicInputByBlock((prev) => ({ ...prev, [blockIdx]: '' }));
-      }
-    } catch (err: any) {
-      const errText = err?.response?.data?.error || err?.message || 'Failed to run code';
-      setDynamicSessionIdByBlock((prev) => {
-        const next = { ...prev };
-        delete next[blockIdx];
-        return next;
-      });
-      setDynamicSessionRunningByBlock((prev) => ({ ...prev, [blockIdx]: false }));
-      setDynamicTerminalHistoryByBlock((prev) => ({
-        ...prev,
-        [blockIdx]: [...(prev[blockIdx] || []), `Traceback\n${errText}`],
-      }));
-    } finally {
-      setDynamicCodeRunningByBlock((prev) => ({ ...prev, [blockIdx]: false }));
-    }
-  };
-
-  const handleStopDynamicCodeBlock = async (blockIdx: number) => {
-    const sessionId = dynamicSessionIdByBlock[blockIdx];
-    if (!sessionId) return;
-
-    setDynamicCodeRunningByBlock((prev) => ({ ...prev, [blockIdx]: true }));
-    try {
-      const result = await codingAPI.stopInteractiveSampleCode({ session_id: sessionId });
-      if (result.output) {
-        setDynamicTerminalHistoryByBlock((prev) => ({
-          ...prev,
-          [blockIdx]: [...(prev[blockIdx] || []), result.output],
-        }));
-      }
-      if (result.exit_code !== null) {
-        setDynamicTerminalHistoryByBlock((prev) => ({
-          ...prev,
-          [blockIdx]: [...(prev[blockIdx] || []), `[process exited with code ${result.exit_code}]`],
-        }));
-      }
-    } finally {
-      setDynamicSessionIdByBlock((prev) => {
-        const next = { ...prev };
-        delete next[blockIdx];
-        return next;
-      });
-      setDynamicSessionRunningByBlock((prev) => ({ ...prev, [blockIdx]: false }));
-      setDynamicCodeRunningByBlock((prev) => ({ ...prev, [blockIdx]: false }));
-    }
   };
 
   // ─── Module unlock check ──────────────────────────────────────────────────
@@ -591,9 +398,6 @@ export default function TopicPage() {
     if (sampleSessionIdRef.current) {
       codingAPI.stopInteractiveSampleCode({ session_id: sampleSessionIdRef.current }).catch(() => undefined);
     }
-    Object.values(dynamicSessionIdsRef.current).forEach((sessionId) => {
-      codingAPI.stopInteractiveSampleCode({ session_id: sessionId }).catch(() => undefined);
-    });
 
     // Default to reading view (null) so hydrated cached lessons appear immediately without hiding behind empty dynamic scripts.
     dispatch(
@@ -608,9 +412,6 @@ export default function TopicPage() {
     setSampleTerminalHistory(['Ready. Press Run to execute your code.']);
     setSampleSessionId(null);
     setSampleSessionRunning(false);
-    setDynamicTerminalHistoryByBlock({});
-    setDynamicSessionIdByBlock({});
-    setDynamicSessionRunningByBlock({});
   }, [mIdx, tIdx, dispatch]);
 
   // ─── Redirect if module is locked ──────────────────────────────────────────
@@ -945,158 +746,11 @@ export default function TopicPage() {
                 </div>
               </div>
             ) : activeView?.type === 'dynamic-script' && dynamicScript ? (
-              <div className="p-8 space-y-4">
-                <h2 className="text-lg font-semibold text-neutral-900">{dynamicScript.title}</h2>
-                {dynamicScript.overview && (
-                  <p className="text-sm text-neutral-600">{dynamicScript.overview}</p>
-                )}
-                <div className="space-y-3">
-                  {dynamicScript.blocks.slice(0, visibleDynamicBlocks).map((block, idx) => (
-                    <div key={`${block.type}-${idx}`} className="rounded-xl border border-neutral-200 p-4 bg-neutral-50">
-                      <p className="text-[11px] uppercase tracking-wide text-neutral-500 mb-1">
-                        {block.type.replace('_', ' ')}
-                      </p>
-                      <p className="text-sm text-gray-800 font-medium mb-2">{block.prompt}</p>
-                      {block.type === 'text' && (
-                        <MarkdownRenderer
-                          content={block.payload?.markdown || block.payload?.content || ''}
-                          className="text-sm"
-                        />
-                      )}
-                      {block.type === 'quiz' && Array.isArray(block.payload?.questions) && (
-                        <div className="space-y-2">
-                          <p className="text-xs text-neutral-600">{block.payload.questions.length} questions</p>
-                          {block.payload.questions.map((question: any, qIdx: number) => (
-                            <div key={`${qIdx}-${question?.question || 'question'}`} className="rounded-lg border border-neutral-200 bg-white p-3">
-                              <p className="text-sm font-medium text-neutral-900">Q{qIdx + 1}. {question?.question || 'Question'}</p>
-                              {Array.isArray(question?.options) && question.options.length > 0 && (
-                                <div className="mt-2 space-y-1.5">
-                                  {question.options.map((option: string, oIdx: number) => (
-                                    <div key={`${oIdx}-${option}`} className="rounded-md border border-neutral-200 bg-neutral-50 px-2.5 py-1.5 text-sm text-gray-700">
-                                      <span className="font-medium text-neutral-500 mr-2">{String.fromCharCode(65 + oIdx)}.</span>
-                                      {option}
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
-                              {question?.correct_answer && (
-                                <div className="mt-2">
-                                  <button
-                                    onClick={() => setQuizRevealByQuestion((prev) => ({
-                                      ...prev,
-                                      [`${idx}-${qIdx}`]: !prev[`${idx}-${qIdx}`],
-                                    }))}
-                                    className="text-xs text-neutral-700 hover:text-neutral-700"
-                                  >
-                                    {quizRevealByQuestion[`${idx}-${qIdx}`] ? 'Hide answer' : 'Show answer'}
-                                  </button>
-                                  {quizRevealByQuestion[`${idx}-${qIdx}`] && (
-                                    <p className="text-xs text-neutral-800 mt-1">
-                                      Answer: {question.correct_answer}
-                                    </p>
-                                  )}
-                                </div>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                      {block.type === 'code' && (
-                        <div className="space-y-3">
-                          <p className="text-sm text-gray-700">
-                            {block.payload?.instructions || 'Edit and run this code directly below.'}
-                          </p>
-                          <div className="rounded-xl border border-neutral-200 overflow-hidden h-[520px] bg-white flex flex-col">
-                            <div className="h-[58%] min-h-[220px] flex flex-col border-b border-neutral-200">
-                              <div className="px-3 py-2 bg-neutral-50 text-xs font-medium text-neutral-600">Code</div>
-                              <Editor
-                                height="100%"
-                                defaultLanguage="python"
-                                language="python"
-                                theme="vs-dark"
-                                value={dynamicCodeByBlock[idx] || ''}
-                                onChange={(val) => setDynamicCodeByBlock((prev) => ({ ...prev, [idx]: val || '' }))}
-                                options={{
-                                  minimap: { enabled: false },
-                                  fontSize: 14,
-                                  automaticLayout: true,
-                                  wordWrap: 'on',
-                                }}
-                              />
-                            </div>
-
-                            <div className="h-[42%] min-h-[170px] flex flex-col p-2 bg-[#0b1220] text-[#d5e6ff]">
-                              <div className="text-xs font-semibold text-[#8fb5ff] mb-1">Terminal</div>
-                              <div className="flex-1 overflow-auto rounded-lg border border-[#1f2a44] p-2 bg-[#070d18] text-xs font-mono whitespace-pre-wrap">
-                                {(dynamicTerminalHistoryByBlock[idx] || ['Ready. Press Run to execute your code.']).join('\n')}
-                                <div className="mt-2 flex items-center gap-2 border-t border-[#1f2a44] pt-2">
-                                  <span className="text-[#6de2a1]">$</span>
-                                  <input
-                                    value={dynamicInputByBlock[idx] || ''}
-                                    onChange={(e) => setDynamicInputByBlock((prev) => ({ ...prev, [idx]: e.target.value }))}
-                                    className="flex-1 bg-transparent outline-none text-xs font-mono text-[#d5e6ff]"
-                                    placeholder={dynamicSessionRunningByBlock[idx] ? 'type and send to running process...' : 'optional first input after run...'}
-                                  />
-                                  <button
-                                    onClick={() => handleRunDynamicCodeBlock(idx)}
-                                    disabled={!!dynamicCodeRunningByBlock[idx] || !(dynamicCodeByBlock[idx] || '').trim()}
-                                    className="px-2 py-0.5 rounded bg-[#123a70] hover:bg-[#1a4e93] text-white text-xs disabled:opacity-50"
-                                  >
-                                    {dynamicCodeRunningByBlock[idx] ? 'Working...' : dynamicSessionRunningByBlock[idx] ? 'Send' : 'Run'}
-                                  </button>
-                                  <button
-                                    onClick={() => handleStopDynamicCodeBlock(idx)}
-                                    disabled={!!dynamicCodeRunningByBlock[idx] || !dynamicSessionIdByBlock[idx]}
-                                    className="px-2 py-0.5 rounded border border-[#2a3a5e] text-[#c8d8ff] text-xs disabled:opacity-40"
-                                  >
-                                    Stop
-                                  </button>
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-                      )}
-                      {block.type === 'video' && (
-                        <div className="space-y-2">
-                          <p className="text-sm font-medium text-neutral-900">
-                            {block.payload?.title || 'Video Segment'}
-                          </p>
-                          <p className="text-sm text-gray-700">
-                            {block.payload?.description || 'Video guidance for this step will appear here.'}
-                          </p>
-                          {Array.isArray(block.payload?.key_points) && block.payload.key_points.length > 0 && (
-                            <ul className="list-disc ml-5 text-sm text-gray-700 space-y-1">
-                              {block.payload.key_points.map((point: string, pIdx: number) => (
-                                <li key={`${pIdx}-${point}`}>{point}</li>
-                              ))}
-                            </ul>
-                          )}
-                        </div>
-                      )}
-                      {block.type === 'mind_map' && (
-                        <div className="space-y-2">
-                          <p className="text-sm font-medium text-neutral-900">
-                            Root: {block.payload?.root || 'Mind Map'}
-                          </p>
-                          {Array.isArray(block.payload?.nodes) && block.payload.nodes.length > 0 ? (
-                            <div className="space-y-1 text-sm text-gray-700">
-                              {block.payload.nodes.slice(0, 12).map((node: any, nIdx: number) => (
-                                <p key={`${nIdx}-${node?.id || node?.label || 'node'}`}>
-                                  • {node?.label || 'Node'}
-                                  {node?.parent_id ? ` (parent: ${node.parent_id})` : ''}
-                                </p>
-                              ))}
-                            </div>
-                          ) : (
-                            <p className="text-sm text-gray-700">No nodes provided.</p>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
+              <InteractiveGuidePanel
+                title={dynamicScript.title}
+                overview={dynamicScript.overview}
+                blocks={dynamicScript.blocks}
+              />
             ) : activeView?.type === 'code' && activeResource ? (
               isSampleCodeResource ? (
                 <div className="p-6 space-y-4">

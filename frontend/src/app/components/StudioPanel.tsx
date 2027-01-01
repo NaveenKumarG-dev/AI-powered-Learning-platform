@@ -15,12 +15,10 @@ import {
   Plus,
   Network,
   Code2,
-  Play,
   Sparkle,
 } from 'lucide-react';
-import Editor from '@monaco-editor/react';
-import { codingAPI } from '../../services/api';
-import type { CodingProblem, CodeSubmission, Resource } from '../../types/api';
+import { codingAPI, courseAPI, enrollmentAPI } from '../../services/api';
+import type { CodingProblem, ConceptNode, Resource } from '../../types/api';
 import { useAppDispatch, useAppSelector } from '../../store';
 import {
   generateTopicContent,
@@ -48,21 +46,11 @@ import { PodcastDialog } from './ui/podcast-dialog';
 import { ChatPanel } from './ChatPanel';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from './ui/dialog';
 import { MindMapViewer } from './MindMapViewer';
-import { MarkdownRenderer } from '../../components/MarkdownRenderer';
-import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from './ui/resizable';
+import { InteractiveGuidePanel } from './InteractiveGuidePanel';
 
 interface StudioPanelProps {
   collapsed: boolean;
   onToggle: () => void;
-}
-
-interface CodeRunnerState {
-  problem: CodingProblem | null;
-  code: string;
-  loading: boolean;
-  submitting: boolean;
-  submission: CodeSubmission | null;
-  error: string | null;
 }
 
 export function StudioPanel({ collapsed, onToggle }: StudioPanelProps) {
@@ -128,7 +116,23 @@ export function StudioPanel({ collapsed, onToggle }: StudioPanelProps) {
   const [sampleCodeLoading, setSampleCodeLoading] = useState(false);
   const [sampleCodeError, setSampleCodeError] = useState<string | null>(null);
   const [dynamicScriptDialogOpen, setDynamicScriptDialogOpen] = useState(false);
-  const [runnerStateByBlock, setRunnerStateByBlock] = useState<Record<number, CodeRunnerState>>({});
+  const [selectedPersistedScript, setSelectedPersistedScript] = useState<{
+    title: string;
+    overview?: string;
+    blocks: any[];
+  } | null>(null);
+  const [conceptNodes, setConceptNodes] = useState<ConceptNode[]>([]);
+  const [prefilledChatQuestion, setPrefilledChatQuestion] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!eId || !mindMapDialogOpen) return;
+    enrollmentAPI.get(eId)
+      .then((enr) => enr?.course?.id ? courseAPI.getConceptGraph(enr.course.id) : null)
+      .then((graph) => {
+        if (graph?.nodes) setConceptNodes(graph.nodes);
+      })
+      .catch(() => undefined);
+  }, [eId, mindMapDialogOpen]);
 
   // Topic specific mind map state
   const topicMindMapData = useAppSelector(state => isTopicView ? selectTopicMindMapData(state, mIdx, tIdx) : null);
@@ -273,7 +277,7 @@ export function StudioPanel({ collapsed, onToggle }: StudioPanelProps) {
     } finally {
       setCodingLoading(false);
     }
-  }, [eId, currentTopic, mIdx, codingProblem, content?.lessonId, dispatch]);
+  }, [eId, currentTopic, mIdx, tIdx, navigate, codingProblem, content?.lessonId, dispatch]);
 
   const handleGenerateDynamicScript = useCallback(async () => {
     if (!eId || !currentTopic) return;
@@ -297,7 +301,6 @@ export function StudioPanel({ collapsed, onToggle }: StudioPanelProps) {
           view: { type: 'dynamic-script' },
         })
       );
-      setRunnerStateByBlock({});
       dispatch(fetchResources(action.payload.lesson_id));
     }
   }, [dispatch, eId, currentTopic, mIdx, tIdx, dynamicScript]);
@@ -334,141 +337,7 @@ export function StudioPanel({ collapsed, onToggle }: StudioPanelProps) {
     } finally {
       setSampleCodeLoading(false);
     }
-  }, [eId, currentTopic, mIdx, content?.lessonId, dispatch]);
-
-  const getRunnerState = useCallback(
-    (blockIndex: number): CodeRunnerState => {
-      return (
-        runnerStateByBlock[blockIndex] || {
-          problem: null,
-          code: '',
-          loading: false,
-          submitting: false,
-          submission: null,
-          error: null,
-        }
-      );
-    },
-    [runnerStateByBlock]
-  );
-
-  const prepareCodeRunner = useCallback(
-    async (blockIndex: number, prompt: string) => {
-      if (!eId || !currentTopic) return;
-
-      setRunnerStateByBlock((prev) => ({
-        ...prev,
-        [blockIndex]: {
-          ...getRunnerState(blockIndex),
-          loading: true,
-          error: null,
-        },
-      }));
-
-      try {
-        const problem = await codingAPI.generateProblem({
-          enrollment_id: eId,
-          module_id: mIdx + 1,
-          topic_name: `${currentTopic.topic_name} - ${prompt.slice(0, 80)}`,
-          regenerate: false,
-        });
-
-        setRunnerStateByBlock((prev) => ({
-          ...prev,
-          [blockIndex]: {
-            ...getRunnerState(blockIndex),
-            loading: false,
-            problem,
-            code: problem.starter_code || '',
-            submission: null,
-            error: null,
-          },
-        }));
-      } catch (error: any) {
-        setRunnerStateByBlock((prev) => ({
-          ...prev,
-          [blockIndex]: {
-            ...getRunnerState(blockIndex),
-            loading: false,
-            error:
-              error?.response?.data?.error ||
-              error?.message ||
-              'Failed to initialize code runner',
-          },
-        }));
-      }
-    },
-    [eId, currentTopic, mIdx, getRunnerState]
-  );
-
-  const runCodeBlock = useCallback(
-    async (blockIndex: number) => {
-      if (!eId) return;
-      const current = getRunnerState(blockIndex);
-      if (!current.problem || !current.code.trim()) return;
-
-      setRunnerStateByBlock((prev) => ({
-        ...prev,
-        [blockIndex]: {
-          ...current,
-          submitting: true,
-          error: null,
-        },
-      }));
-
-      try {
-        const result = await codingAPI.submitCode({
-          enrollment_id: eId,
-          problem_id: current.problem.id,
-          source_code: current.code,
-          language: 'python',
-        });
-
-        setRunnerStateByBlock((prev) => ({
-          ...prev,
-          [blockIndex]: {
-            ...getRunnerState(blockIndex),
-            submitting: false,
-            submission: result.submission,
-            error: null,
-          },
-        }));
-      } catch (error: any) {
-        setRunnerStateByBlock((prev) => ({
-          ...prev,
-          [blockIndex]: {
-            ...getRunnerState(blockIndex),
-            submitting: false,
-            error: error?.response?.data?.error || error?.message || 'Failed to run code',
-          },
-        }));
-      }
-    },
-    [eId, getRunnerState]
-  );
-
-  const updateCodeBlockSource = useCallback((blockIndex: number, code: string) => {
-    setRunnerStateByBlock((prev) => ({
-      ...prev,
-      [blockIndex]: {
-        ...getRunnerState(blockIndex),
-        code,
-      },
-    }));
-  }, [getRunnerState]);
-
-  const summarizeError = (raw: string): string => {
-    if (!raw) return 'Execution failed.';
-    const syntax = raw.match(/SyntaxError:\s*(.+)/i);
-    if (syntax?.[1]) return `SyntaxError: ${syntax[1]}`;
-    const attribute = raw.match(/AttributeError:\s*(.+)/i);
-    if (attribute?.[1]) return `AttributeError: ${attribute[1]}`;
-    const typeErr = raw.match(/TypeError:\s*(.+)/i);
-    if (typeErr?.[1]) return `TypeError: ${typeErr[1]}`;
-    const valueErr = raw.match(/ValueError:\s*(.+)/i);
-    if (valueErr?.[1]) return `ValueError: ${valueErr[1]}`;
-    return raw.split('\n').filter(Boolean).slice(-1)[0] || 'Execution failed.';
-  };
+  }, [eId, currentTopic, mIdx, tIdx, content?.lessonId, dispatch]);
 
   const handleOpenCodingResource = useCallback(async (resource: Resource) => {
     const problemId = resource.content_json?.coding_problem_id;
@@ -493,7 +362,7 @@ export function StudioPanel({ collapsed, onToggle }: StudioPanelProps) {
     } finally {
       setCodingLoading(false);
     }
-  }, []);
+  }, [eId, mIdx, tIdx, navigate]);
 
   const openMindMapDialog = (data: any, title: string) => {
     setActiveMindMapData(data);
@@ -504,8 +373,8 @@ export function StudioPanel({ collapsed, onToggle }: StudioPanelProps) {
   // Reset podcast when topic changes
   useEffect(() => {
     setGeneratedPodcast(null);
-    setRunnerStateByBlock({});
     setDynamicScriptDialogOpen(false);
+    setSelectedPersistedScript(null);
   }, [topicKey]);
 
   // ─── Collapsed state ──────────────────────────────────────────────────────
@@ -657,6 +526,8 @@ export function StudioPanel({ collapsed, onToggle }: StudioPanelProps) {
           hasContent={!!content}
           enrollmentId={eId ?? undefined}
           lessonId={content?.lessonId}
+          prefilledQuestion={prefilledChatQuestion}
+          onPrefillConsumed={() => setPrefilledChatQuestion(null)}
         />
       ) : (
         /* Studio Tab */
@@ -886,8 +757,8 @@ export function StudioPanel({ collapsed, onToggle }: StudioPanelProps) {
                       </button>
                     )}
 
-                    {/* Topic Mind Map */}
-                    {topicMindMapData && (
+                    {/* Topic Mind Map (session or persisted DB resource) */}
+                    {topicMindMapData ? (
                       <button
                         onClick={() => openMindMapDialog(topicMindMapData, `${currentTopic?.topic_name} - Mind Map`)}
                         className="w-full flex items-center gap-3 p-2 rounded-lg hover:bg-neutral-50 transition-colors text-left"
@@ -902,6 +773,22 @@ export function StudioPanel({ collapsed, onToggle }: StudioPanelProps) {
                           </p>
                         </div>
                       </button>
+                    ) : (
+                      resources
+                        .filter((r) => r.resource_type === 'mindmap' && r.content_json)
+                        .map((resource) => (
+                          <button
+                            key={resource.id}
+                            onClick={() => openMindMapDialog(resource.content_json, resource.title)}
+                            className="w-full flex items-center gap-3 p-2 rounded-lg hover:bg-neutral-50 transition-colors text-left"
+                          >
+                            <Network className="w-4 h-4 text-neutral-700 shrink-0" />
+                            <div className="flex-1 min-w-0">
+                              <p className="text-sm text-gray-700 truncate">{resource.title}</p>
+                              <p className="text-[10px] text-gray-500">Saved mind map</p>
+                            </div>
+                          </button>
+                        ))
                     )}
 
                     {/* All notes (AI-generated and user-created) */}
@@ -951,17 +838,18 @@ export function StudioPanel({ collapsed, onToggle }: StudioPanelProps) {
                       </div>
                     )}
 
-                    {dynamicScript && (
+                    {dynamicScript ? (
                       <button
-                        onClick={() =>
+                        onClick={() => {
+                          setSelectedPersistedScript(null);
                           dispatch(
                             setActiveResourceView({
                               moduleIndex: mIdx,
                               topicIndex: tIdx,
                               view: { type: 'dynamic-script' },
                             })
-                          )
-                        }
+                          );
+                        }}
                         className="w-full flex items-center gap-3 p-2 rounded-lg hover:bg-gray-50 transition-colors text-left"
                       >
                         <Sparkle className="w-4 h-4 text-neutral-700 shrink-0" />
@@ -974,6 +862,37 @@ export function StudioPanel({ collapsed, onToggle }: StudioPanelProps) {
                           </p>
                         </div>
                       </button>
+                    ) : (
+                      resources
+                        .filter(
+                          (r) =>
+                            r.resource_type === 'video_script' &&
+                            r.content_json?.schema_version === '2.0' &&
+                            Array.isArray(r.content_json?.blocks)
+                        )
+                        .map((resource) => (
+                          <button
+                            key={resource.id}
+                            onClick={() => {
+                              setSelectedPersistedScript({
+                                title: resource.content_json.title || resource.title,
+                                overview: resource.content_json.overview,
+                                blocks: resource.content_json.blocks,
+                              });
+                              setDynamicScriptDialogOpen(true);
+                            }}
+                            className="w-full flex items-center gap-3 p-2 rounded-lg hover:bg-gray-50 transition-colors text-left"
+                          >
+                            <Sparkle className="w-4 h-4 text-neutral-700 shrink-0" />
+                            <div className="flex-1 min-w-0">
+                              <p className="text-sm text-gray-700 truncate">{resource.title}</p>
+                              <p className="text-[10px] text-gray-500">
+                                {resource.content_json.blocks.length} block
+                                {resource.content_json.blocks.length === 1 ? '' : 's'} • Saved
+                              </p>
+                            </div>
+                          </button>
+                        ))
                     )}
 
                     {/* Video resources — click to switch center to video player */}
@@ -1141,7 +1060,17 @@ export function StudioPanel({ collapsed, onToggle }: StudioPanelProps) {
             </DialogTitle>
           </DialogHeader>
           <div className="flex-1 overflow-auto relative">
-            {activeMindMapData && <MindMapViewer data={activeMindMapData} />}
+            {activeMindMapData && (
+              <MindMapViewer
+                data={activeMindMapData}
+                conceptNodes={conceptNodes}
+                onAskTutor={(conceptTitle) => {
+                  setMindMapDialogOpen(false);
+                  setActiveTab('chat');
+                  setPrefilledChatQuestion(`Explain "${conceptTitle}" clearly in the context of this course.`);
+                }}
+              />
+            )}
           </div>
         </DialogContent>
       </Dialog>
@@ -1209,208 +1138,40 @@ export function StudioPanel({ collapsed, onToggle }: StudioPanelProps) {
       </Dialog>
 
       {/* Dynamic Script Dialog */}
-      <Dialog open={dynamicScriptDialogOpen} onOpenChange={setDynamicScriptDialogOpen}>
+      <Dialog
+        open={dynamicScriptDialogOpen}
+        onOpenChange={(open) => {
+          setDynamicScriptDialogOpen(open);
+          if (!open) setSelectedPersistedScript(null);
+        }}
+      >
         <DialogContent className="!max-w-none !w-[95vw] !h-[92vh] !p-0 overflow-hidden flex flex-col bg-white border border-gray-200">
           <DialogHeader className="px-6 py-4 border-b border-gray-200 bg-gray-50">
             <DialogTitle className="text-lg font-semibold text-gray-900 flex items-center gap-2">
               <Sparkle className="w-5 h-5 text-neutral-700" />
-              {dynamicScript?.title || 'Dynamic Script'}
+              {selectedPersistedScript?.title || dynamicScript?.title || 'Interactive Study Guide'}
             </DialogTitle>
-            {dynamicScript?.overview && (
-              <p className="text-sm text-gray-600 mt-1">{dynamicScript.overview}</p>
+            {(selectedPersistedScript?.overview || dynamicScript?.overview) && (
+              <p className="text-sm text-gray-600 mt-1">
+                {selectedPersistedScript?.overview || dynamicScript?.overview}
+              </p>
             )}
           </DialogHeader>
 
           <ScrollArea className="flex-1">
-            <div className="p-6 space-y-5">
-              {(dynamicScript?.blocks || []).map((block, blockIndex) => {
-                const runner = getRunnerState(blockIndex);
-                const testResults = Array.isArray(runner.submission?.feedback?.test_results)
-                  ? runner.submission?.feedback?.test_results
-                  : [];
-                const failedTests = testResults.filter((t: any) => !t.passed);
-
-                return (
-                  <section key={`${block.type}-${blockIndex}`} className="rounded-xl border border-gray-200 bg-white p-4 space-y-4">
-                    <div className="flex items-center justify-between gap-3">
-                      <div>
-                        <p className="text-xs uppercase tracking-wide text-gray-500">Block {blockIndex + 1}</p>
-                        <h4 className="text-sm font-semibold text-gray-900">
-                          {block.type.replace('_', ' ').toUpperCase()}
-                        </h4>
-                      </div>
-                      <span className="text-[11px] px-2 py-1 rounded-md bg-gray-100 text-gray-600">{block.type}</span>
-                    </div>
-
-                    <p className="text-sm text-gray-700">{block.prompt}</p>
-
-                    {block.type === 'text' && (
-                      <div className="rounded-lg bg-gray-50 border border-gray-200 p-3 text-sm text-gray-700">
-                        <MarkdownRenderer
-                          content={block.payload?.markdown || block.payload?.content || 'No text payload provided.'}
-                        />
-                      </div>
-                    )}
-
-                    {block.type === 'video' && (
-                      <div className="rounded-lg bg-gray-50 border border-gray-200 p-3 space-y-2">
-                        <p className="text-sm font-medium text-gray-900">{block.payload?.title || 'Video Outline'}</p>
-                        <p className="text-sm text-gray-700">{block.payload?.description || 'No description provided.'}</p>
-                        {Array.isArray(block.payload?.key_points) && block.payload.key_points.length > 0 && (
-                          <ul className="list-disc ml-5 text-sm text-gray-700 space-y-1">
-                            {block.payload.key_points.map((point: string, idx: number) => (
-                              <li key={`${idx}-${point}`}>{point}</li>
-                            ))}
-                          </ul>
-                        )}
-                      </div>
-                    )}
-
-                    {block.type === 'mind_map' && (
-                      <div className="rounded-lg bg-gray-50 border border-gray-200 p-3 space-y-2">
-                        <p className="text-sm font-medium text-gray-900">Root: {block.payload?.root || 'Mind Map Root'}</p>
-                        {Array.isArray(block.payload?.nodes) && block.payload.nodes.length > 0 ? (
-                          <div className="space-y-1 text-sm text-gray-700">
-                            {block.payload.nodes.slice(0, 12).map((node: any, idx: number) => (
-                              <p key={`${idx}-${node?.id || node?.label || 'node'}`}>
-                                • {node?.label || 'Node'}
-                                {node?.parent_id ? ` (parent: ${node.parent_id})` : ''}
-                              </p>
-                            ))}
-                          </div>
-                        ) : (
-                          <p className="text-sm text-gray-700">No nodes provided.</p>
-                        )}
-                      </div>
-                    )}
-
-                    {block.type === 'quiz' && (
-                      <div className="rounded-lg bg-gray-50 border border-gray-200 p-3 space-y-3">
-                        {Array.isArray(block.payload?.questions) && block.payload.questions.length > 0 ? (
-                          block.payload.questions.map((question: any, qIdx: number) => (
-                            <div key={`${qIdx}-${question?.question || 'question'}`} className="rounded-md bg-white border border-gray-200 p-3">
-                              <p className="text-sm font-medium text-gray-900">Q{qIdx + 1}. {question?.question}</p>
-                              {Array.isArray(question?.options) && (
-                                <ul className="list-disc ml-5 mt-2 text-sm text-gray-700 space-y-1">
-                                  {question.options.map((opt: string, oIdx: number) => (
-                                    <li key={`${oIdx}-${opt}`}>{opt}</li>
-                                  ))}
-                                </ul>
-                              )}
-                            </div>
-                          ))
-                        ) : (
-                          <p className="text-sm text-gray-700">No quiz questions provided.</p>
-                        )}
-                      </div>
-                    )}
-
-                    {block.type === 'code' && (
-                      <div className="rounded-lg border border-neutral-200 bg-neutral-50 p-3 space-y-3">
-                        <div className="flex items-center justify-between gap-2">
-                          <p className="text-sm font-medium text-gray-900">
-                            {block.payload?.title || 'Interactive Coding Block'}
-                          </p>
-                          {!runner.problem ? (
-                            <Button
-                              size="sm"
-                              onClick={() => prepareCodeRunner(blockIndex, block.prompt)}
-                              disabled={runner.loading}
-                              className="bg-neutral-900 hover:bg-neutral-800"
-                            >
-                              {runner.loading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Initialize Runner'}
-                            </Button>
-                          ) : (
-                            <Button
-                              size="sm"
-                              onClick={() => runCodeBlock(blockIndex)}
-                              disabled={runner.submitting || !runner.code.trim()}
-                              className="bg-neutral-900 hover:bg-neutral-800 gap-2"
-                            >
-                              {runner.submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
-                              Run
-                            </Button>
-                          )}
-                        </div>
-
-                        {runner.error && (
-                          <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-md p-2">
-                            {runner.error}
-                          </p>
-                        )}
-
-                        {runner.problem && (
-                          <div className="h-[420px] rounded-lg overflow-hidden border border-neutral-200 bg-white">
-                            <ResizablePanelGroup direction="horizontal">
-                              <ResizablePanel defaultSize={60} minSize={35}>
-                                <div className="h-full flex flex-col">
-                                  <div className="px-3 py-2 border-b border-gray-200 bg-gray-50 text-xs text-gray-600 font-medium">
-                                    Editor
-                                  </div>
-                                  <Editor
-                                    height="100%"
-                                    defaultLanguage="python"
-                                    language="python"
-                                    theme="vs-dark"
-                                    value={runner.code}
-                                    onChange={(value) => updateCodeBlockSource(blockIndex, value ?? '')}
-                                    options={{
-                                      minimap: { enabled: false },
-                                      fontSize: 14,
-                                      lineHeight: 22,
-                                      tabSize: 4,
-                                      insertSpaces: true,
-                                      automaticLayout: true,
-                                      scrollBeyondLastLine: false,
-                                      wordWrap: 'on',
-                                    }}
-                                  />
-                                </div>
-                              </ResizablePanel>
-                              <ResizableHandle withHandle />
-                              <ResizablePanel defaultSize={40} minSize={25}>
-                                <div className="h-full flex flex-col">
-                                  <div className="px-3 py-2 border-b border-gray-200 bg-gray-50 text-xs text-gray-600 font-medium">
-                                    Output
-                                  </div>
-                                  <div className="flex-1 overflow-auto p-3 space-y-3">
-                                    {runner.submission ? (
-                                      <>
-                                        <div className="rounded-md border border-gray-200 p-2 text-sm text-gray-700">
-                                          {runner.submission.passed_tests}/{runner.submission.total_tests} tests passed ({runner.submission.score_percent}%)
-                                        </div>
-                                        {failedTests.length > 0 && (
-                                          <div className="space-y-2">
-                                            {failedTests.map((test: any, idx: number) => (
-                                              <div key={`${idx}-${test?.test_case_id || 'failed'}`} className="rounded-md border border-red-200 bg-red-50 p-2 text-xs text-red-800">
-                                                <p className="font-medium">Failed test {idx + 1}</p>
-                                                {test?.error_message && <p className="mt-1">{summarizeError(test.error_message)}</p>}
-                                              </div>
-                                            ))}
-                                          </div>
-                                        )}
-                                      </>
-                                    ) : (
-                                      <p className="text-sm text-gray-500">Run code to see output.</p>
-                                    )}
-                                  </div>
-                                </div>
-                              </ResizablePanel>
-                            </ResizablePanelGroup>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </section>
-                );
-              })}
-
-              {!dynamicScript && (
+            {selectedPersistedScript || dynamicScript ? (
+              <InteractiveGuidePanel
+                title={(selectedPersistedScript || dynamicScript)!.title}
+                overview={(selectedPersistedScript || dynamicScript)!.overview}
+                blocks={(selectedPersistedScript || dynamicScript)!.blocks}
+              />
+            ) : (
+              <div className="p-6">
                 <div className="rounded-lg border border-gray-200 bg-gray-50 p-4 text-sm text-gray-600">
-                  Generate a Dynamic Script from Studio to see interactive blocks here.
+                  Generate an Interactive Study Guide from Studio to explore worked examples, concept checks, hints, and reflections.
                 </div>
-              )}
-            </div>
+              </div>
+            )}
           </ScrollArea>
         </DialogContent>
       </Dialog>

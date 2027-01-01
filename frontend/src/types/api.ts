@@ -39,7 +39,7 @@ export interface Course {
   description: string;
   is_sub_topic?: boolean;
   parent_topic_name?: string;
-  category: 'web_dev' | 'data_science' | 'ai_ml' | 'mobile_dev' | 'cloud' | 'design' | 'devops' | 'cybersecurity' | 'blockchain' | 'other';
+  category: 'web_dev' | 'data_science' | 'ai_ml' | 'mobile_dev' | 'cloud' | 'mathematics' | 'biology' | 'physics' | 'business' | 'design' | 'devops' | 'cybersecurity' | 'blockchain' | 'other';
   difficulty_level: 'beginner' | 'intermediate' | 'advanced';
   estimated_duration: number;
   thumbnail?: string;
@@ -358,6 +358,111 @@ export interface CodeExecutionTask {
   error_message: string;
   created_at: string;
   completed_at?: string | null;
+}
+
+export type ConceptMasteryState =
+  | 'not_assessed'
+  | 'attempted'
+  | 'developing'
+  | 'proficient'
+  | 'mastered'
+  | 'needs_reinforcement';
+
+export interface ConceptMasteryOverlay {
+  state: ConceptMasteryState;
+  mastery_score: number;
+  confidence: number;
+  evidence_count: number;
+  contradiction_flag: boolean;
+  next_review_at: string | null;
+  explanation_summary: string;
+}
+
+export interface ConceptNode {
+  id: number;
+  slug: string;
+  title: string;
+  description: string;
+  domain: string;
+  difficulty: 'beginner' | 'intermediate' | 'advanced';
+  learning_objective: string;
+  lesson_id: number | null;
+  prerequisite_ids: number[];
+  mastery: ConceptMasteryOverlay;
+}
+
+export interface ConceptGraphResponse {
+  course_id: number;
+  course_title: string;
+  nodes: ConceptNode[];
+  edges: Array<{ from_id: number; to_id: number }>;
+}
+
+export interface LearnerConceptMasteryItem {
+  concept_id: number;
+  slug: string;
+  title: string;
+  domain: string;
+  difficulty: string;
+  state: ConceptMasteryState;
+  mastery_score: number;
+  confidence: number;
+  evidence_count: number;
+  correct_count: number;
+  incorrect_count: number;
+  uncertain_count: number;
+  contradiction_flag: boolean;
+  misconception_counts: Record<string, number>;
+  interval_days: number;
+  next_review_at: string | null;
+  is_due_for_review: boolean;
+  explanation_summary: string;
+}
+
+export interface MasteryProfileResponse {
+  summary: {
+    total_concepts: number;
+    mastered: number;
+    proficient: number;
+    developing: number;
+    needs_reinforcement: number;
+    attempted: number;
+    due_for_review: number;
+  };
+  concepts: LearnerConceptMasteryItem[];
+  brief?: {
+    mastered: string[];
+    proficient: string[];
+    gaps: string[];
+    due_reviews: string[];
+    misconceptions: string[];
+    prompt_summary: string;
+  };
+  graph?: ConceptGraphResponse;
+}
+
+export interface RemediationRecordItem {
+  id: number;
+  enrollment_id: number;
+  lesson_id: number;
+  lesson_title: string;
+  concept: string | null;
+  concept_slug: string | null;
+  status: 'open' | 'practicing' | 'resolved';
+  evidence_summary: string;
+  weak_areas: string[];
+  likely_misconception: string;
+  uncertainty_note: string;
+  alternative_explanation: string;
+  worked_example: string;
+  follow_up_questions: Array<{
+    id: number;
+    question: string;
+    options: string[];
+    concept_slug?: string;
+  }>;
+  created_at: string;
+  resolved_at: string | null;
 }
 
 export interface Citation {

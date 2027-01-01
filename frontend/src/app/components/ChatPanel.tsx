@@ -12,6 +12,8 @@ interface ChatPanelProps {
   hasContent: boolean;
   enrollmentId?: string | number;
   lessonId?: string | number;
+  prefilledQuestion?: string | null;
+  onPrefillConsumed?: () => void;
 }
 
 export function ChatPanel({
@@ -20,10 +22,14 @@ export function ChatPanel({
   hasContent,
   enrollmentId,
   lessonId,
+  prefilledQuestion,
+  onPrefillConsumed,
 }: ChatPanelProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [allMessages, setAllMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
+  const [tutorMode, setTutorMode] = useState<'explain' | 'socratic'>('explain');
+  const [difficultyOverride, setDifficultyOverride] = useState<'auto' | 'beginner' | 'intermediate' | 'advanced'>('auto');
   const [isLoading, setIsLoading] = useState(false);
   const [isLoadingHistory, setIsLoadingHistory] = useState(true);
   const [isClearing, setIsClearing] = useState(false);
@@ -31,6 +37,14 @@ export function ChatPanel({
   const [selectedTopic, setSelectedTopic] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (prefilledQuestion) {
+      setInput(prefilledQuestion);
+      onPrefillConsumed?.();
+      inputRef.current?.focus();
+    }
+  }, [prefilledQuestion, onPrefillConsumed]);
 
   // Load chat history on mount
   useEffect(() => {
@@ -40,10 +54,7 @@ export function ChatPanel({
         .getChatHistory(enrollmentId)
         .then((response) => {
           setAllMessages(response.messages);
-          // If no topic selected, show all messages
-          if (!selectedTopic) {
-            setMessages(response.messages);
-          }
+          setMessages(response.messages);
         })
         .catch((error) => {
           console.error('Failed to load chat history:', error);
@@ -110,11 +121,15 @@ export function ChatPanel({
         enrollment_id: enrollmentId,
         lesson_id: lessonId,
         topic_name: topicName,
+        tutor_mode: tutorMode,
+        difficulty_override: difficultyOverride,
       });
 
       const assistantMessage: ChatMessage = {
         role: 'assistant',
         content: response.response,
+        tutor_mode: response.tutor_mode || tutorMode,
+        rewritten_query: response.rewritten_query,
         citations: response.citations,
       };
       setMessages((prev) => [...prev, assistantMessage]);
@@ -133,7 +148,7 @@ export function ChatPanel({
     } finally {
       setIsLoading(false);
     }
-  }, [isLoading, hasContent, topicName, enrollmentId, lessonId]);
+  }, [isLoading, hasContent, topicName, enrollmentId, lessonId, tutorMode, difficultyOverride]);
 
   const handleSend = useCallback(() => {
     void submitMessage(input);
@@ -366,6 +381,20 @@ export function ChatPanel({
               >
                 {msg.role === 'assistant' ? (
                   <div className="space-y-2">
+                    {(msg.tutor_mode || msg.rewritten_query) && (
+                      <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-neutral-500">
+                        {msg.tutor_mode && (
+                          <span className="px-1.5 py-0.5 rounded bg-white border border-neutral-200 font-medium capitalize">
+                            {msg.tutor_mode} mode
+                          </span>
+                        )}
+                        {msg.rewritten_query && (
+                          <span className="truncate max-w-[200px]" title={msg.rewritten_query}>
+                            Searched: “{msg.rewritten_query}”
+                          </span>
+                        )}
+                      </div>
+                    )}
                     <MarkdownRenderer content={msg.content} compact />
                     {Array.isArray(msg.citations) && msg.citations.length > 0 && (
                       <div className="flex flex-wrap gap-1.5 pt-1.5 border-t border-gray-200">
@@ -412,7 +441,42 @@ export function ChatPanel({
       </ScrollArea>
 
       {/* Input area */}
-      <div className="p-3 border-t border-gray-200">
+      <div className="p-3 border-t border-gray-200 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex rounded-lg border border-neutral-200 bg-neutral-50 p-0.5 text-[11px]" role="group" aria-label="Tutor mode">
+            <button
+              type="button"
+              onClick={() => setTutorMode('explain')}
+              className={cn(
+                'px-2.5 py-1 rounded-md font-medium transition-colors',
+                tutorMode === 'explain' ? 'bg-neutral-900 text-white' : 'text-neutral-600 hover:text-neutral-900'
+              )}
+            >
+              Explain
+            </button>
+            <button
+              type="button"
+              onClick={() => setTutorMode('socratic')}
+              className={cn(
+                'px-2.5 py-1 rounded-md font-medium transition-colors',
+                tutorMode === 'socratic' ? 'bg-neutral-900 text-white' : 'text-neutral-600 hover:text-neutral-900'
+              )}
+            >
+              Socratic
+            </button>
+          </div>
+          <select
+            aria-label="Explanation depth"
+            value={difficultyOverride}
+            onChange={(e) => setDifficultyOverride(e.target.value as 'auto' | 'beginner' | 'intermediate' | 'advanced')}
+            className="text-[11px] rounded-lg border border-neutral-200 bg-white px-2 py-1 text-neutral-700"
+          >
+            <option value="auto">Depth: Auto</option>
+            <option value="beginner">Beginner</option>
+            <option value="intermediate">Intermediate</option>
+            <option value="advanced">Advanced</option>
+          </select>
+        </div>
         <div className="flex items-end gap-2">
           <textarea
             ref={inputRef}

@@ -1,6 +1,9 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { Sidebar } from '../components/Sidebar';
+import { ConceptMasteryPanel } from '../components/ConceptMasteryPanel';
+import { masteryAPI } from '../../services/api';
+import type { LearnerConceptMasteryItem } from '../../types/api';
 import { TrendingUp, CheckCircle2, Clock, Target, Loader2, BookOpen, Award } from 'lucide-react';
 import { useAppDispatch, useAppSelector } from '../../store';
 import { fetchDashboard } from '../../store/slices/courseSlice';
@@ -12,6 +15,7 @@ export default function ProgressPage() {
   const { isAuthenticated } = useAppSelector((state) => state.auth);
   const { dashboard, loading: courseLoading } = useAppSelector((state) => state.course);
   const { moduleProgress, achievements, loading: progressLoading } = useAppSelector((state) => state.progress);
+  const [masteryConcepts, setMasteryConcepts] = useState<LearnerConceptMasteryItem[]>([]);
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -21,6 +25,9 @@ export default function ProgressPage() {
     dispatch(fetchDashboard());
     dispatch(fetchUserAchievements());
     dispatch(fetchModuleProgress({}));
+    masteryAPI.getProfile()
+      .then((res) => setMasteryConcepts(res.concepts || []))
+      .catch(() => undefined);
   }, [dispatch, isAuthenticated, navigate]);
 
   const loading = courseLoading || progressLoading;
@@ -198,6 +205,11 @@ export default function ProgressPage() {
                 </button>
               </div>
             )}
+          </div>
+
+          {/* Concept Mastery Profile (Phase B: PQA-16) */}
+          <div className="mb-8">
+            <ConceptMasteryPanel concepts={masteryConcepts} />
           </div>
 
           {/* Achievements */}

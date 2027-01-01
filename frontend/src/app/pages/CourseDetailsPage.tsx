@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import {
   BookOpen,
@@ -85,13 +85,7 @@ export default function CourseDetailsPage() {
   const [assessmentDialogOpen, setAssessmentDialogOpen] = useState(false);
   const [curriculumToCopy, setCurriculumToCopy] = useState<CourseCurriculum | null>(null);
 
-  useEffect(() => {
-    if (courseId) {
-      loadCourseData();
-    }
-  }, [courseId]);
-
-  const loadCourseData = async () => {
+  const loadCourseData = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
@@ -109,7 +103,13 @@ export default function CourseDetailsPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [courseId]);
+
+  useEffect(() => {
+    if (courseId) {
+      loadCourseData();
+    }
+  }, [courseId, loadCourseData]);
 
   const toggleCurriculum = (enrollmentId: string | number) => {
     const newExpanded = new Set(expandedCurricula);

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -44,7 +44,7 @@ export default function AssessmentDialog({
   const [error, setError] = useState<string | null>(null);
 
   // Load initial assessment when dialog opens
-  const loadAssessment = async () => {
+  const loadAssessment = useCallback(async () => {
     try {
       setStep('loading');
       setError(null);
@@ -71,7 +71,7 @@ export default function AssessmentDialog({
       setError(backendMessage || backendError || 'Failed to load assessment');
       setStep('questions');
     }
-  };
+  }, [courseId, courseName]);
 
   useEffect(() => {
     if (open) {
@@ -87,7 +87,7 @@ export default function AssessmentDialog({
       setSyllabus(null);
       setError(null);
     }
-  }, [open]);
+  }, [open, loadAssessment]);
 
   const handleOpenChange = (newOpen: boolean) => {
     onOpenChange(newOpen);

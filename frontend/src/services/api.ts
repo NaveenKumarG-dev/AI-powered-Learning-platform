@@ -7,6 +7,7 @@ import {
   CodeExecutionTask,
   CodeSubmission,
   CodingProblem,
+  ConceptGraphResponse,
   Course,
   CoursePlanningTask,
   DashboardData,
@@ -15,6 +16,7 @@ import {
   LearningRoadmap,
   Lesson,
   LoginCredentials,
+  MasteryProfileResponse,
   Module,
   ModuleProgress,
   PaginatedResponse,
@@ -22,6 +24,7 @@ import {
   QuizAnswer,
   QuizAttempt,
   RegisterData,
+  RemediationRecordItem,
   Resource,
   User,
   UserAchievement,
@@ -123,6 +126,10 @@ export const courseAPI = {
     const response = await api.get(`/courses/${courseId}/enrollments_with_curricula/`);
     return response.data;
   },
+  getConceptGraph: async (courseId: string | number): Promise<ConceptGraphResponse> => {
+    const response = await api.get<ConceptGraphResponse>(`/courses/${courseId}/concept_graph/`);
+    return response.data;
+  },
   create: async (data: Partial<Course>): Promise<Course> => {
     const response = await api.post<Course>('/courses/', data);
     return response.data;
@@ -180,6 +187,62 @@ export const lessonAPI = {
   },
   getResources: async (lessonId: string | number): Promise<Resource[]> => {
     const response = await api.get<Resource[]>(`/lessons/${lessonId}/resources/`);
+    return response.data;
+  },
+  getIndexStatus: async (lessonId: string | number): Promise<{
+    lesson_id: number;
+    index_status: string;
+    indexed_chunk_count: number;
+    index_error: string;
+    last_indexed_at: string | null;
+  }> => {
+    const response = await api.get(`/lessons/${lessonId}/index-status/`);
+    return response.data;
+  },
+  reindex: async (lessonId: string | number): Promise<{
+    lesson_id: number;
+    chunks_embedded: number;
+    index_status: string;
+    indexed_chunk_count: number;
+  }> => {
+    const response = await api.post(`/lessons/${lessonId}/reindex/`, {});
+    return response.data;
+  },
+};
+
+export const masteryAPI = {
+  getProfile: async (courseId?: string | number): Promise<MasteryProfileResponse> => {
+    const response = await api.get<MasteryProfileResponse>('/mastery/profile/', {
+      params: courseId ? { course_id: courseId } : undefined,
+    });
+    return response.data;
+  },
+  listRemediation: async (params?: { enrollment_id?: string | number; lesson_id?: string | number }): Promise<{
+    records: RemediationRecordItem[];
+  }> => {
+    const response = await api.get('/mastery/remediation/', { params });
+    return response.data;
+  },
+  evaluateRemediationPractice: async (
+    recordId: number,
+    data: { question_ids: number[]; answers: string[] }
+  ): Promise<{
+    record_id: number;
+    status: string;
+    correct_count: number;
+    total_questions: number;
+    score_percent: number;
+    results: Array<{ question_id: number; is_correct: boolean; explanation: string }>;
+    updated_masteries: Array<{ concept_slug: string; state: string; mastery_score: number; confidence: number }>;
+  }> => {
+    const response = await api.post(`/mastery/remediation/${recordId}/practice/evaluate/`, data);
+    return response.data;
+  },
+  updateSyllabusPreferences: async (
+    enrollmentId: string | number,
+    data: { study_method?: string; module_order?: number[] }
+  ): Promise<any> => {
+    const response = await api.put(`/assessment/syllabus/${enrollmentId}/preferences/`, data);
     return response.data;
   },
 };
@@ -450,12 +513,24 @@ export interface TopicContentResponse {
   lesson_progress?: CachedTopicContentResponse['lesson_progress'];
 }
 
-export type DynamicScriptBlockType = 'text' | 'code' | 'video' | 'mind_map' | 'quiz';
+export type DynamicScriptBlockType = 'worked_example' | 'concept_check' | 'hint_step' | 'reflection';
 
 export interface DynamicScriptBlock {
   type: DynamicScriptBlockType;
   prompt: string;
-  payload: Record<string, any>;
+  problem?: string;
+  steps?: string[];
+  takeaway?: string;
+  question?: string;
+  options?: string[];
+  correct_answer_index?: number;
+  explanation?: string;
+  challenge?: string;
+  hints?: string[];
+  solution_summary?: string;
+  guiding_questions?: string[];
+  rubric_hints?: string;
+  payload?: Record<string, any>;
 }
 
 export interface DynamicScriptResponse {
@@ -769,6 +844,8 @@ export interface ChatMessage {
   content: string;
   id?: number;
   topic_name?: string;
+  tutor_mode?: 'explain' | 'socratic';
+  rewritten_query?: string;
   citations?: Citation[];
   created_at?: string;
 }
@@ -777,6 +854,9 @@ export interface ChatResponse {
   response: string;
   citations: Citation[];
   grounded_in_material: boolean;
+  tutor_mode?: 'explain' | 'socratic';
+  difficulty_applied?: string;
+  rewritten_query?: string;
   model?: string;
   prompt_version?: string;
 }
@@ -792,6 +872,8 @@ export const chatAPI = {
     lesson_id?: string | number;
     topic_name?: string;
     scope?: 'course' | 'lesson';
+    tutor_mode?: 'explain' | 'socratic';
+    difficulty_override?: 'auto' | 'beginner' | 'intermediate' | 'advanced';
   }): Promise<ChatResponse> => {
     const response = await api.post<ChatResponse>('/chat/', data, { timeout: AI_REQUEST_TIMEOUT_MS });
     return response.data;

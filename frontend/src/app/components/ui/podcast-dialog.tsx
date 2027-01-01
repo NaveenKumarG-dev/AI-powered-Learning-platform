@@ -50,14 +50,7 @@ export function PodcastDialog({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Load personas when dialog opens
-  React.useEffect(() => {
-    if (open && personaOptions.length === 0) {
-      loadPersonaOptions();
-    }
-  }, [open]);
-
-  const loadPersonaOptions = async () => {
+  const loadPersonaOptions = React.useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
@@ -69,7 +62,14 @@ export function PodcastDialog({
     } finally {
       setLoading(false);
     }
-  };
+  }, [content]);
+
+  // Load personas when dialog opens
+  React.useEffect(() => {
+    if (open && personaOptions.length === 0) {
+      loadPersonaOptions();
+    }
+  }, [open, personaOptions.length, loadPersonaOptions]);
 
   const handlePersonaSelect = async (personas: PersonaOption) => {
     setSelectedPersonas(personas);

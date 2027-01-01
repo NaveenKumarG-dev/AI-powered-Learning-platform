@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, useMemo } from 'react';
+import { Fragment, useCallback, useEffect, useState, useMemo } from 'react';
 import { useNavigate } from 'react-router';
 import { useAppSelector } from '../../store';
 import { adminAPI } from '../../services/api';
@@ -232,7 +232,7 @@ export default function AdminDashboardPage() {
     // Allow access – backend enforces IsAdminUser
   }, [isAuthenticated, navigate]);
 
-  const fetchStats = async () => {
+  const fetchStats = useCallback(async () => {
     setLoading(true); setError(null);
     try {
       const params: Record<string, string | number> = { page, page_size: pageSize };
@@ -251,9 +251,9 @@ export default function AdminDashboardPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [activeFilter, dateFrom, dateTo, page, pageSize]);
 
-  useEffect(() => { if (isAuthenticated) fetchStats(); }, [activeFilter, dateFrom, dateTo, page, isAuthenticated]);
+  useEffect(() => { if (isAuthenticated) fetchStats(); }, [isAuthenticated, fetchStats]);
 
   const filteredUsers = useMemo(() => {
     if (!stats) return [];
