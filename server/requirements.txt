@@ -19,7 +19,7 @@ langchain-core==1.9.8
 langchain-text-splitters==1.2.0
 langchain-google-genai==4.2.1
 google-genai==1.66.0
-pydantic==2.12.5
+pydantic==2.14.4
 numpy==2.4.4
 
 # Media generation, scientific plots, syntax highlighting & safe HTTP utilities
