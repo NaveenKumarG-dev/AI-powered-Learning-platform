@@ -20,8 +20,11 @@ class AdminStatsView(APIView):
         user_id_raw = request.query_params.get('user_id', '').strip()
         date_from = request.query_params.get('date_from', '').strip()
         date_to = request.query_params.get('date_to', '').strip()
-        page = max(1, int(request.query_params.get('page', '1') or 1))
-        page_size = min(100, max(1, int(request.query_params.get('page_size', '25') or 25)))
+        try:
+            page = max(1, int(request.query_params.get('page', '1') or 1))
+            page_size = min(100, max(1, int(request.query_params.get('page_size', '25') or 25)))
+        except ValueError:
+            return Response({'error': 'page and page_size must be integers.'}, status=400)
 
         token_qs = TokenUsage.objects.all()
         activity_qs = ActivityLog.objects.all()

@@ -5,13 +5,12 @@ import os
 from pathlib import Path
 
 from django.conf import settings
-from django.core.files import File as DjangoFile
 from django.http import FileResponse
 from rest_framework import permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from api.models import ActivityLog, Enrollment, Lesson, Resource, VideoTask
+from api.models import ActivityLog, Enrollment, Lesson, Resource, User, VideoTask
 from api.serializers import (
     GeneratePersonaOptionsSerializer,
     GeneratePodcastRequestSerializer,
@@ -220,14 +219,33 @@ class GeneratePodcastView(APIView):
 
 
 class ProtectedMediaView(APIView):
-    """Serves MEDIA_ROOT files safely when DEBUG=False with strict path-traversal guard."""
+    """Serves MEDIA_ROOT files when DEBUG=False with path-traversal AND ownership authorization."""
 
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request, rel_path: str):
+        normalized = rel_path.replace('\\', '/').lstrip('/')
         media_root = Path(settings.MEDIA_ROOT).resolve()
-        target = (media_root / rel_path).resolve()
+        target = (media_root / normalized).resolve()
         if not target.is_relative_to(media_root) or not target.is_file():
+            return Response({'detail': 'File not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        # Enforce object-level ownership before opening file (404 prevents existence leaks).
+        authorized = bool(request.user.is_staff or request.user.is_superuser)
+        if not authorized:
+            # 1. User avatar owned by requesting user
+            if User.objects.filter(pk=request.user.pk, avatar=normalized).exists():
+                authorized = True
+            # 2. Generated video task owned by requesting user
+            elif VideoTask.objects.filter(owner=request.user, video_file=normalized).exists():
+                authorized = True
+            # 3. Lesson resource belonging to an enrolled/authored course (or public catalog course)
+            else:
+                res = Resource.objects.select_related('lesson__module__course').filter(file=normalized).first()
+                if res and user_has_lesson_access(request.user, res.lesson):
+                    authorized = True
+
+        if not authorized:
             return Response({'detail': 'File not found.'}, status=status.HTTP_404_NOT_FOUND)
 
         content_type, _ = mimetypes.guess_type(str(target))

@@ -16,7 +16,12 @@ from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView
 
-from api.auth_cookies import clear_refresh_cookie, get_refresh_token_from_request, set_refresh_cookie
+from api.auth_cookies import (
+    clear_refresh_cookie,
+    get_refresh_token_from_request,
+    is_trusted_cookie_origin,
+    set_refresh_cookie,
+)
 from api.models import ActivityLog, LearningProfile, PasswordResetToken, User
 from api.serializers import (
     ChangePasswordSerializer,
@@ -87,6 +92,9 @@ class CookieTokenRefreshView(APIView):
     throttle_classes = [AuthRateThrottle]
 
     def post(self, request):
+        if request.COOKIES.get(settings.AUTH_REFRESH_COOKIE_NAME) and not is_trusted_cookie_origin(request):
+            return Response({'detail': 'Cross-site cookie refresh rejected.'}, status=status.HTTP_403_FORBIDDEN)
+
         raw_refresh = get_refresh_token_from_request(request)
         if not raw_refresh:
             return Response({'detail': 'Refresh token missing.'}, status=status.HTTP_401_UNAUTHORIZED)
@@ -116,6 +124,9 @@ class LogoutView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def post(self, request):
+        if request.COOKIES.get(settings.AUTH_REFRESH_COOKIE_NAME) and not is_trusted_cookie_origin(request):
+            return Response({'detail': 'Cross-site cookie refresh rejected.'}, status=status.HTTP_403_FORBIDDEN)
+
         raw_refresh = get_refresh_token_from_request(request)
         if raw_refresh:
             try:

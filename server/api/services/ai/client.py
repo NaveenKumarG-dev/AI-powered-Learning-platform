@@ -72,18 +72,24 @@ def enforce_daily_token_quota(user) -> None:
     if cfg.daily_token_quota <= 0:
         return
 
-    from api.models import TokenUsage
+    from django.db import transaction
+
+    from api.models import TokenUsage, User
 
     since = timezone.now() - timedelta(hours=24)
-    totals = TokenUsage.objects.filter(user=user, created_at__gte=since).aggregate(
-        inp=Sum('input_tokens'),
-        out=Sum('output_tokens'),
-    )
-    used = (totals['inp'] or 0) + (totals['out'] or 0)
-    if used >= cfg.daily_token_quota:
-        raise AIQuotaExceededError(
-            f'Daily AI token quota exceeded ({used}/{cfg.daily_token_quota}). Please try again tomorrow.'
+    # Row-lock the learner record inside a short transaction so concurrent AI requests
+    # on InnoDB/MySQL cannot race past the daily token cap simultaneously.
+    with transaction.atomic():
+        User.objects.select_for_update().filter(pk=user.pk).first()
+        totals = TokenUsage.objects.filter(user=user, created_at__gte=since).aggregate(
+            inp=Sum('input_tokens'),
+            out=Sum('output_tokens'),
         )
+        used = (totals['inp'] or 0) + (totals['out'] or 0)
+        if used >= cfg.daily_token_quota:
+            raise AIQuotaExceededError(
+                f'Daily AI token quota exceeded ({used}/{cfg.daily_token_quota}). Please try again tomorrow.'
+            )
 
 
 def get_chat_model(
