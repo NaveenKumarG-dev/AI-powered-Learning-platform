@@ -1,0 +1,101 @@
+{
+  "desktop_checks": [
+    {
+      "route": "/progress",
+      "label": "ProgressPage (streak/hours/achievements)",
+      "h1": "Your Progress",
+      "horizontal_overflow": false
+    },
+    {
+      "route": "/course-entry",
+      "label": "Legacy fake /course-entry",
+      "h1": "Enter the Course You Want to Learn",
+      "horizontal_overflow": false
+    },
+    {
+      "route": "/assessment",
+      "label": "Legacy hardcoded DSA /assessment",
+      "h1": "Let's Understand Your Level",
+      "horizontal_overflow": false
+    },
+    {
+      "route": "/final-quiz",
+      "label": "Legacy hardcoded DSA /final-quiz",
+      "h1": "Test Your Understanding",
+      "horizontal_overflow": false
+    },
+    {
+      "route": "/podcast",
+      "label": "Standalone /podcast duplicate page",
+      "h1": "Podcast Generator",
+      "horizontal_overflow": false
+    },
+    {
+      "route": "/courses/popular",
+      "label": "PopularCoursesPage",
+      "h1": "Popular Courses",
+      "horizontal_overflow": false
+    },
+    {
+      "route": "/courses/6",
+      "label": "CourseDetailsPage",
+      "h1": "",
+      "horizontal_overflow": false
+    }
+  ],
+  "mobile_checks": [
+    {
+      "route": "/dashboard",
+      "scrollWidth": 500,
+      "innerWidth": 390,
+      "overflow": true
+    },
+    {
+      "route": "/courses/popular",
+      "scrollWidth": 745,
+      "innerWidth": 390,
+      "overflow": true
+    },
+    {
+      "route": "/settings",
+      "scrollWidth": 641,
+      "innerWidth": 390,
+      "overflow": true
+    }
+  ],
+  "console_warnings_and_errors": [
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "type": "error",
+      "text": "Warning: Function components cannot be given refs. Attempts to access this ref will fail. Did you mean to use React.forwardRef()?%s%s \n\nCheck the render method of `SlotClone`. \n    at Button (http://127.0.0.1:5173/src/ap"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "type": "error",
+      "text": "Warning: Each child in a list should have a unique \"key\" prop.%s%s See https://reactjs.org/link/warning-keys for more information.%s \n\nCheck the render method of `CourseDetailsPage`.  \n    at Card (http://127.0.0.1:5173/"
+    }
+  ],
+  "mindmap_raf_probe": {
+    "mutations_in_1200ms": 0,
+    "raf_callbacks_in_1200ms": 74
+  },
+  "console_summary": {
+    "error: Failed to load resource: the server responded with a status of 401 (Unauthorized)": 4,
+    "error: Warning: Function components cannot be given refs. Attempts to access this ref will fail. ": 1,
+    "error: Warning: Each child in a list should have a unique \"key\" prop.%s%s See https://reactjs.org": 1
+  }
+}

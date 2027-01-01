@@ -1,0 +1,364 @@
+{
+  "deterministic_diagnostic_math_probe": {
+    "half_idk_two_lucky_guesses": {
+      "course_name": "Probe",
+      "total_questions": 6,
+      "correct_answers": 2,
+      "incorrect_answers": 1,
+      "dont_know_answers": 3,
+      "knowledge_percentage": 66.67,
+      "knowledge_level": "Intermediate",
+      "known_topics": [
+        "T0",
+        "T1"
+      ],
+      "weak_topics": [
+        "T2"
+      ],
+      "unknown_topics": [
+        "T3",
+        "T4",
+        "T5"
+      ]
+    },
+    "all_advanced_wrong_beginner_right": {
+      "course_name": "Probe",
+      "total_questions": 6,
+      "correct_answers": 2,
+      "incorrect_answers": 4,
+      "dont_know_answers": 0,
+      "knowledge_percentage": 33.33,
+      "knowledge_level": "Basic",
+      "known_topics": [
+        "T0",
+        "T1"
+      ],
+      "weak_topics": [
+        "T2",
+        "T3",
+        "T4",
+        "T5"
+      ],
+      "unknown_topics": []
+    },
+    "beginner_wrong_advanced_right": {
+      "course_name": "Probe",
+      "total_questions": 6,
+      "correct_answers": 2,
+      "incorrect_answers": 4,
+      "dont_know_answers": 0,
+      "knowledge_percentage": 33.33,
+      "knowledge_level": "Basic",
+      "known_topics": [
+        "T4",
+        "T5"
+      ],
+      "weak_topics": [
+        "T0",
+        "T1",
+        "T2",
+        "T3"
+      ],
+      "unknown_topics": []
+    }
+  },
+  "video_blueprints": [
+    {
+      "topic": "Bayes' Theorem & Base-Rate Fallacy",
+      "latency_ms": 7145,
+      "theme": "modern_dark",
+      "slide_count": 7,
+      "unique_layouts": [
+        "title_bullets"
+      ],
+      "narration_word_counts": [
+        20,
+        20,
+        23,
+        25,
+        29,
+        24,
+        22
+      ],
+      "total_narration_words": 163,
+      "est_duration_min_at_140wpm": 1.16,
+      "slides_preview": [
+        {
+          "layout": "title_bullets",
+          "title": "Understanding Bayes' Theorem",
+          "sub_points": [
+            "Core rule of conditional probability",
+            "Updates beliefs with new evidence",
+            "Crucial for data science and logic"
+          ],
+          "image_prompt": "Abstract probability network glowing lines dark background",
+          "narration": "Welcome! Today we explore Bayes' Theorem, a mathematical rule that lets us update our beliefs when we encounter new evidence."
+        },
+        {
+          "layout": "title_bullets",
+          "title": "The Core Equation",
+          "sub_points": [
+            "P(D|+) is the posterior probability",
+            "Calculates true risk given a positive test",
+            "Requires sensitivity and base rates"
+          ],
+          "image_prompt": "Mathematical equation glowing on dark obsidian surface",
+          "narration": "The formula looks complex, but it simply balances how often an event occurs naturally against the accuracy of our test."
+        },
+        {
+          "layout": "title_bullets",
+          "title": "Medical Testing Scenario",
+          "sub_points": [
+            "Disease prevalence is only 1%",
+            "Test sensitivity is very high at 99%",
+            "False positive rate is set at 5%"
+          ],
+          "image_prompt": "Futuristic medical diagnostic interface with dark mode theme",
+          "narration": "Imagine a rare disease affecting one percent of the population. Our test is ninety-nine percent sensitive, with a five percent false positive rate."
+        }
+      ]
+    },
+    {
+      "topic": "CRISPR-Cas9 Gene Editing",
+      "latency_ms": 3708,
+      "theme": "modern_dark",
+      "slide_count": 7,
+      "unique_layouts": [
+        "title_bullets"
+      ],
+      "narration_word_counts": [
+        26,
+        30,
+        28,
+        24,
+        25,
+        26,
+        19
+      ],
+      "total_narration_words": 178,
+      "est_duration_min_at_140wpm": 1.27,
+      "slides_preview": [
+        {
+          "layout": "title_bullets",
+          "title": "Introduction to CRISPR-Cas9",
+          "sub_points": [
+            "Revolutionary gene editing technology",
+            "Derived from bacterial immune systems"
+          ],
+          "image_prompt": "Futuristic glowing double helix DNA strand with a glowing molecular scissors icon overlay, modern dark background",
+          "narration": "Welcome to the world of CRISPR-Cas9, a revolutionary tool that allows scientists to precisely edit DNA. Let us explore the molecular mechanisms behind this powerful technology."
+        },
+        {
+          "layout": "title_bullets",
+          "title": "The Guide RNA and Cas9",
+          "sub_points": [
+            "Guide RNA directs Cas9 protein",
+            "Targets specific 20 nucleotide DNA sequences"
+          ],
+          "image_prompt": "Detailed 3D render of a Cas9 enzyme bound to a single guide RNA molecule scanning a DNA strand",
+          "narration": "At the heart of the system is the guide RNA. This molecule acts as a GPS, directing the Cas9 protein to a specific twenty nucleotide sequence on the target DNA."
+        },
+        {
+          "layout": "title_bullets",
+          "title": "The Importance of the PAM Site",
+          "sub_points": [
+            "NGG PAM site recognition is critical",
+            "Acts as a docking signal for Cas9"
+          ],
+          "image_prompt": "Macro view of a Cas9 enzyme locking onto an NGG PAM site on a DNA double helix",
+          "narration": "Before cutting, Cas9 must locate a specific sequence called the PAM site, typically consisting of three nucleotides NGG. This acts as a necessary docking signal for the enzyme."
+        }
+      ]
+    }
+  ],
+  "rendered_slides": [
+    {
+      "topic": "Bayes' Theorem & Base-Rate Fallacy",
+      "slide_num": 1,
+      "path": "video_slide_1_s1_modern_dark.png",
+      "bytes": 366854
+    },
+    {
+      "topic": "Bayes' Theorem & Base-Rate Fallacy",
+      "slide_num": 3,
+      "path": "video_slide_1_s3_modern_dark.png",
+      "bytes": 365411
+    },
+    {
+      "topic": "CRISPR-Cas9 Gene Editing",
+      "slide_num": 1,
+      "path": "video_slide_2_s1_modern_dark.png",
+      "bytes": 359563
+    },
+    {
+      "topic": "CRISPR-Cas9 Gene Editing",
+      "slide_num": 3,
+      "path": "video_slide_2_s3_modern_dark.png",
+      "bytes": 358133
+    }
+  ],
+  "podcast_script": {
+    "status": "PASS",
+    "latency_ms": 2422,
+    "personas": [
+      {
+        "person1": "Seasoned Molecular Geneticist",
+        "person2": "Curious Biohacking Student"
+      },
+      {
+        "person1": "Cautious Bioethics Researcher",
+        "person2": "Optimistic Gene-Editing Enthusiast"
+      },
+      {
+        "person1": "Clinical Research Director",
+        "person2": "First-Year Lab Technician"
+      }
+    ],
+    "selected_scenario": "Exploring the basic molecular mechanics of Cas9 protein and guide RNA targeting",
+    "turns_count": 4,
+    "total_words": 206,
+    "est_duration_min_at_150wpm": 1.37,
+    "speakers": [
+      "Curious Biohacking Student",
+      "Seasoned Molecular Geneticist"
+    ],
+    "turns": [
+      {
+        "speaker": "Curious Biohacking Student",
+        "text": "Welcome back, everyone! Today we are diving into the fascinating molecular mechanics of CRISPR-Cas9. I am joined by our resident expert. Can you break down how this incredible system actually finds its target in the genome?"
+      },
+      {
+        "speaker": "Seasoned Molecular Geneticist",
+        "text": "I would love to. Think of the Cas9 protein as a pair of molecular scissors and the guide RNA as a homing beacon. The guide RNA is specifically programmed to match a particular twenty-nucleotide sequence in the DNA. Once the Cas9-RNA complex binds to the target DNA, there is a very strict rule for activation: it has to find a tiny specific sequence right next door called a PAM site, which stands for Protospacer Adjacent Motif, specifically an NGG sequence."
+      },
+      {
+        "speaker": "Curious Biohacking Student",
+        "text": "Ah, the NGG PAM site acts like a green light or a barcode check before Cas9 actually cuts the DNA strand. What happens after the cut is made?"
+      },
+      {
+        "speaker": "Seasoned Molecular Geneticist",
+        "text": "Once the double-strand break occurs, the cell's natural repair machinery kicks in. It can use Non-Homologous End Joining, which often disrupts the gene and creates a knockout, or Homology-Directed Repair if we provide a template, allowing for precise, custom edits. Of course, this immense power also brings up serious responsibilities, like avoiding off-target effects and navigating the complex ethics of germline editing."
+      }
+    ]
+  },
+  "mindmap": {
+    "status": "PASS",
+    "latency_ms": 2573,
+    "data": {
+      "title": "CRISPR-Cas9 Gene Editing",
+      "level": "Beginner",
+      "branches": [
+        {
+          "name": "Mechanism",
+          "subtopics": [
+            "Guide RNA directs Cas9",
+            "20nt target adjacent to PAM",
+            "PAM sequence NGG"
+          ]
+        },
+        {
+          "name": "DNA Repair Pathways",
+          "subtopics": [
+            "Double-strand breaks triggered",
+            "NHEJ for error-prone knockouts",
+            "HDR for template-guided insertion"
+          ]
+        },
+        {
+          "name": "Key Applications",
+          "subtopics": [
+            "Sickle cell therapy",
+            "Agriculture applications"
+          ]
+        },
+        {
+          "name": "Risks and Ethics",
+          "subtopics": [
+            "Off-target edits",
+            "Germline ethics"
+          ]
+        }
+      ]
+    }
+  },
+  "dynamic_script": {
+    "status": "PASS",
+    "latency_ms": 2621,
+    "block_types": [
+      "text",
+      "quiz"
+    ],
+    "data": {
+      "schema_version": "1.0",
+      "title": "CRISPR-Cas9: NHEJ vs HDR Repair",
+      "overview": "Learn the differences between non-homologous end joining and homology-directed repair mechanisms after CRISPR-Cas9 double-strand breaks.",
+      "blocks": [
+        {
+          "type": "text",
+          "prompt": "Introduction to DNA Double-Strand Break Repair",
+          "payload": {
+            "content": "When CRISPR-Cas9 cuts DNA, it creates a double-strand break. The cell uses two primary pathways to fix this break: NHEJ and HDR."
+          }
+        },
+        {
+          "type": "quiz",
+          "prompt": "Which repair pathway requires a donor DNA template?",
+          "payload": {
+            "options": [
+              "NHEJ",
+              "HDR",
+              "Both",
+              "Neither"
+            ],
+            "answer": "HDR"
+          }
+        }
+      ],
+      "generation_model": "gemini-3.5-flash-lite"
+    }
+  },
+  "coding_problem_math": {
+    "status": "PASS",
+    "latency_ms": 3151,
+    "title": "Bayes' Theorem Posterior Probability",
+    "difficulty": "easy",
+    "is_verified": false,
+    "visible_tests": [
+      {
+        "input_data": "0.01, 0.85, 0.05",
+        "expected_output": "0.1478",
+        "explanation": "P(A)=0.01, P(B|A)=0.85, P(B|~A)=0.05. Numerator = 0.85 * 0.01 = 0.0085. Denominator = 0.0085 + 0.05 * 0.99 = 0.058. Result = 0.0085 / 0.058 = 0.14655... rounded to 0.1478.",
+        "is_hidden": false,
+        "order": 1,
+        "weight": 1.0
+      },
+      {
+        "input_data": "0.5, 0.8, 0.2",
+        "expected_output": "0.8000",
+        "explanation": "With equal priors and symmetric conditionals, P(A|B) equals 0.8000.",
+        "is_hidden": false,
+        "order": 2,
+        "weight": 1.0
+      }
+    ],
+    "hidden_tests": [
+      {
+        "input_data": "0.2, 0.9, 0.1",
+        "expected_output": "0.6923",
+        "explanation": "Standard application of Bayes theorem resulting in 0.6923.",
+        "is_hidden": true,
+        "order": 3,
+        "weight": 1.0
+      },
+      {
+        "input_data": "0.05, 0.99, 0.01",
+        "expected_output": "0.8390",
+        "explanation": "High sensitivity and specificity test case.",
+        "is_hidden": true,
+        "order": 4,
+        "weight": 1.0
+      }
+    ],
+    "reference_solution": "def solve(raw_input: str) -> str:\n    parts = [float(x.strip()) for x in raw_input.split(\",\")]\n    p_a = parts[0]\n    p_b_given_a = parts[1]\n    p_b_given_not_a = parts[2]\n    \n    numerator = p_b_given_a * p_a\n    denominator = numerator + p_b_given_not_a * (1.0 - p_a)\n    \n    if denominator == 0:\n        result = 0.0\n    else:\n        result = numerator / denominator\n        \n    return f\"{result:.4f}\"\n"
+  }
+}
