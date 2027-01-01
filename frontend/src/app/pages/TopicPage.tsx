@@ -33,6 +33,8 @@ import {
 } from '../../store/slices/syllabusSlice';
 import { codingAPI, progressAPI, getMediaUrl } from '../../services/api';
 import { MarkdownRenderer } from '../../components/MarkdownRenderer';
+import { AudioEpisodePlayer } from '../components/AudioEpisodePlayer';
+import { EducationalVideoPlayer } from '../components/EducationalVideoPlayer';
 import { Button } from '../components/ui/button';
 import {
   Breadcrumb,
@@ -832,58 +834,35 @@ export default function TopicPage() {
                 </div>
               )
             ) : activeView?.type === 'video' && activeResource ? (
-              /* ── Video player ──────────────────────────────────────── */
-              <div className="p-8">
-                <h2 className="text-lg font-semibold text-neutral-900 mb-4 flex items-center gap-2">
-                  <Play className="w-5 h-5 text-neutral-700" />
-                  {activeResource.title}
-                </h2>
-                <video
-                  controls
-                  autoPlay
-                  className="w-full rounded-xl shadow-lg"
-                  src={getMediaUrl(activeResource.file_url || activeResource.file) || undefined}
-                >
-                  Your browser does not support video playback.
-                </video>
-                {activeResource.duration_seconds && (
-                  <p className="text-xs text-gray-400 mt-2">
-                    Duration: {Math.floor(activeResource.duration_seconds / 60)}m{' '}
-                    {activeResource.duration_seconds % 60}s
-                  </p>
-                )}
+              /* ── Redesigned Educational Video Player (Phase C: PQA-04) ── */
+              <div className="p-6 sm:p-8">
+                <EducationalVideoPlayer
+                  videoUrl={getMediaUrl(activeResource.file_url || activeResource.file) || ''}
+                  captionsUrl={getMediaUrl(activeResource.content_json?.captions_url) || null}
+                  title={activeResource.title}
+                  learningObjective={activeResource.content_text || activeResource.content_json?.storyboard?.learning_objective}
+                  chapters={activeResource.content_json?.chapters || []}
+                  transcript={activeResource.content_json?.transcript || []}
+                  qualityReport={activeResource.content_json?.quality_report || null}
+                  storageKey={`lp_video_pos:${activeResource.id}`}
+                />
               </div>
             ) : activeView?.type === 'audio' && activeResource ? (
-              /* ── Audio player ──────────────────────────────────────── */
-              <div className="p-8">
-                <div className="bg-neutral-100 rounded-2xl p-8 text-center">
-                  <div className="w-20 h-20 bg-neutral-200 rounded-full flex items-center justify-center mx-auto mb-4">
-                    <Headphones className="w-10 h-10 text-neutral-700" />
-                  </div>
-                  <h2 className="text-lg font-semibold text-neutral-900 mb-1">
-                    {activeResource.title}
-                  </h2>
-                  {activeResource.content_json?.person1 &&
-                    activeResource.content_json?.person2 && (
-                      <p className="text-sm text-neutral-500 mb-4">
-                        {activeResource.content_json.person1} &{' '}
-                        {activeResource.content_json.person2}
-                      </p>
-                    )}
-                  <audio
-                    controls
-                    autoPlay
-                    className="w-full max-w-lg mx-auto"
-                    src={getMediaUrl(activeResource.file_url || activeResource.file) || undefined}
-                  >
-                    Your browser does not support the audio element.
-                  </audio>
-                  {activeResource.content_json?.instruction && (
-                    <p className="text-xs text-gray-400 mt-4">
-                      Focus: {activeResource.content_json.instruction}
-                    </p>
-                  )}
-                </div>
+              /* ── Consolidated Audio Episode Player (Phase C: PQA-05) ── */
+              <div className="p-6 sm:p-8">
+                <AudioEpisodePlayer
+                  audioUrl={getMediaUrl(activeResource.file_url || activeResource.file) || ''}
+                  title={activeResource.content_json?.episode_title || activeResource.title}
+                  summary={activeResource.content_json?.summary || activeResource.content_text || undefined}
+                  keyTakeaways={activeResource.content_json?.key_takeaways || []}
+                  person1={activeResource.content_json?.person1}
+                  person2={activeResource.content_json?.person2}
+                  chapters={activeResource.content_json?.chapters || []}
+                  transcript={activeResource.content_json?.transcript || []}
+                  durationSeconds={activeResource.duration_seconds}
+                  ttsModel={activeResource.content_json?.tts_model}
+                  storageKey={`lp_audio_pos:${activeResource.id}`}
+                />
               </div>
             ) : activeView?.type === 'notes' && activeResource ? (
               /* ── Note resource view ────────────────────────────────── */
