@@ -1,0 +1,108 @@
+{
+  "catalog_multidomain": {
+    "mathematics_visible": true,
+    "biology_visible": true,
+    "physics_visible": true,
+    "business_visible": true
+  },
+  "course_mastery_panel": {
+    "panel_visible": true,
+    "shows_needs_reinforcement": true,
+    "shows_developing_or_mastered": true,
+    "shows_evidence_count": true
+  },
+  "progress_mastery_panel": {
+    "panel_visible": true,
+    "bayes_concept_visible": true
+  },
+  "topic_katex_and_interactive_guide": {
+    "katex_count": 8,
+    "katex_display_count": 1,
+    "interactive_guide_visible": true,
+    "concept_check_feedback_ok": true,
+    "hint_reveal_ok": true
+  },
+  "mindmap_and_tutor_handoff": {
+    "mindmap_opened": true,
+    "mastery_or_prereq_visible": true,
+    "ask_tutor_handoff_clicked": true
+  },
+  "socratic_live_rag_chat": {
+    "socratic_saved_in_mysql": true,
+    "response_preview": "According to Bayes' theorem, the probability $P(A \\nmid B)$ depends not only on the likelihood of the evidence given the condition, but also on the prior probability of the condition $P(A)$ and the total probability of the evidence $P(B)$ [",
+    "ends_with_question": true
+  },
+  "remediation_followup_persistence": {
+    "http_status": 200,
+    "remediation_status_after": "resolved",
+    "bayes_before": {
+      "state": "needs_reinforcement",
+      "score": 0.0
+    },
+    "bayes_after": {
+      "state": "attempted",
+      "score": 29.82,
+      "evidence": 3
+    },
+    "score_increased": true
+  },
+  "responsive_checks": [
+    {
+      "width": 390,
+      "route": "/courses/popular",
+      "scroll_width": 390,
+      "inner_width": 390,
+      "overflow": false
+    },
+    {
+      "width": 390,
+      "route": "/course/19",
+      "scroll_width": 390,
+      "inner_width": 390,
+      "overflow": false
+    },
+    {
+      "width": 390,
+      "route": "/course/19/module/0/topic/0",
+      "scroll_width": 390,
+      "inner_width": 390,
+      "overflow": false
+    },
+    {
+      "width": 390,
+      "route": "/progress",
+      "scroll_width": 390,
+      "inner_width": 390,
+      "overflow": false
+    },
+    {
+      "width": 1366,
+      "route": "/courses/popular",
+      "scroll_width": 1366,
+      "inner_width": 1366,
+      "overflow": false
+    },
+    {
+      "width": 1366,
+      "route": "/course/19",
+      "scroll_width": 1366,
+      "inner_width": 1366,
+      "overflow": false
+    },
+    {
+      "width": 1366,
+      "route": "/course/19/module/0/topic/0",
+      "scroll_width": 1366,
+      "inner_width": 1366,
+      "overflow": false
+    },
+    {
+      "width": 1366,
+      "route": "/progress",
+      "scroll_width": 1366,
+      "inner_width": 1366,
+      "overflow": false
+    }
+  ],
+  "console_errors": []
+}

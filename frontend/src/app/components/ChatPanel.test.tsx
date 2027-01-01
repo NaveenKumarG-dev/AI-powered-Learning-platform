@@ -62,6 +62,8 @@ describe('ChatPanel grounded RAG behavior', () => {
       enrollment_id: 7,
       lesson_id: 5,
       topic_name: 'OLS Basics',
+      tutor_mode: 'explain',
+      difficulty_override: 'auto',
     });
     expect('context' in sentPayload).toBe(false);
 

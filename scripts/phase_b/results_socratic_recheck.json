@@ -1,0 +1,24 @@
+{
+  "prompt_fix": "Sharpened RAG_SOCRATIC_PROMPT in server/api/services/ai/prompts.py to enforce 1 short grounding hint (<=2 sentences) + 1-2 guiding questions ending with '?' unless learner explicitly requests a direct answer or says they are stuck.",
+  "model": "gemini-3.5-flash-lite",
+  "before_fix_ends_with_question": {
+    "socratic_beginner": false,
+    "socratic_advanced": false
+  },
+  "after_fix_live_results": [
+    {
+      "depth": "beginner",
+      "ends_with_q": true,
+      "grounded": true,
+      "citations": 1,
+      "response": "Lasso (L1) regularization adds a diamond penalty ball with sharp corners on the coordinate axes, which yields exact zero weights and feature selection [1]. How do the geometric shapes of the penalty regions—a sharp diamond for L1 versus a smooth circle for L2—interact with the error contours of a model to make those sharp corners special?"
+    },
+    {
+      "depth": "advanced",
+      "ends_with_q": true,
+      "grounded": true,
+      "citations": 1,
+      "response": "Lasso (L1) regularization adds a penalty with a diamond-shaped constraint region featuring sharp corners on the coordinate axes [1]. How do the geometric properties of this diamond shape compared to a spherical L2 constraint help explain why L1 can force coefficients to exactly zero?"
+    }
+  ]
+}
