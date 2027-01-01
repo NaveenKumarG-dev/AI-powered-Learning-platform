@@ -1,15 +1,21 @@
-"""Podcast generation service: LangChain Gemini scripts + Edge-TTS + FFmpeg concat."""
+"""Redesigned Educational Podcast Service (Phase C: PQA-05).
 
-import asyncio
+Replaces broken Edge-TTS (HTTP 403) and shallow 4-turn scripts with:
+- Structured chaptered episodes (`PodcastEpisodeOutput`) tailored to learner mastery & gaps.
+- Anti-fluff multi-speaker prompts assigning distinct intellectual roles (explainer vs skeptic/learner).
+- Centralized `GeminiTTSService` (`gemini-3.8-flash-lite-tts` default) with distinct voices
+  (`Kore` & `Puck`), SHA-256 caching, FFmpeg loudnorm normalization, and exact `ffprobe` timestamps.
+- Persisted speaker-badged transcripts + chapters + optional RAG indexing (`source_kind='podcast'`).
+"""
+
+from __future__ import annotations
+
 import logging
 import os
-import shutil
-import subprocess
-import tempfile
 import uuid
+from collections.abc import Callable
 from typing import Any
 
-import edge_tts
 from django.conf import settings
 
 from api.services.ai import invoke_structured
@@ -20,20 +26,20 @@ from api.services.ai.prompts import (
 )
 from api.services.ai.schemas import (
     PersonaOptionsOutput,
-    PodcastScriptOutput,
+    PodcastEpisodeOutput,
     ScenarioOptionsOutput,
 )
 from api.services.ai.workflows import ValidatedWorkflowResult, run_validated_workflow
+from api.services.tts_service import get_tts_service
 
 logger = logging.getLogger(__name__)
 
 
 class PodcastService:
-    def __init__(self):
-        self.voice_map = {
-            'person1': 'en-US-GuyNeural',
-            'person2': 'en-US-JennyNeural',
-        }
+    def __init__(self, *, tts_service=None):
+        self.tts = tts_service or get_tts_service()
+        self.default_voice_1 = getattr(settings, 'GEMINI_TTS_HOST1_VOICE', 'Kore')
+        self.default_voice_2 = getattr(settings, 'GEMINI_TTS_HOST2_VOICE', 'Puck')
 
     def generate_persona_options(self, text: str, *, user=None) -> list[dict[str, str]]:
         result, _ = invoke_structured(
@@ -70,6 +76,59 @@ class PodcastService:
         )
         return result.options
 
+    def generate_episode_script(
+        self,
+        *,
+        text: str,
+        topic_name: str,
+        host1: str,
+        host2: str,
+        instruction: str,
+        style_guidance: str = '',
+        difficulty: str = 'intermediate',
+        mastery_brief: str = '',
+        length_mode: str = 'standard',
+        user=None,
+    ) -> ValidatedWorkflowResult[PodcastEpisodeOutput]:
+        length_guidance = (
+            '~300-450 words total, crisp 2-minute briefing'
+            if length_mode == 'concise'
+            else '~550-900 words total, rich 4-6 minute deep dive'
+        )
+
+        def _generate(retry_feedback: str) -> PodcastEpisodeOutput:
+            ep, _ = invoke_structured(
+                PODCAST_SCRIPT_PROMPT,
+                {
+                    'person1': host1,
+                    'person2': host2,
+                    'instruction': instruction,
+                    'style_guidance': style_guidance,
+                    'length_guidance': length_guidance,
+                    'retry_feedback': retry_feedback,
+                    'topic_name': topic_name[:160],
+                    'difficulty': difficulty,
+                    'mastery_brief': (mastery_brief or 'No prior concept mastery recorded.')[:600],
+                    'content': text[:12000],
+                },
+                PodcastEpisodeOutput,
+                activity_type='podcast',
+                user=user,
+                temperature=0.45,
+                max_output_tokens=5120,
+            )
+            return ep
+
+        return run_validated_workflow(
+            generate_fn=_generate,
+            serialize_fn=lambda e: e.model_dump_json(),
+            topic=topic_name,
+            content_type='podcast_script',
+            user_requirements=f'{instruction}\n{style_guidance}'.strip(),
+            user=user,
+            max_retries=2,
+        )
+
     def generate_podcast(
         self,
         *,
@@ -79,125 +138,128 @@ class PodcastService:
         person2: str | None = None,
         system_prompt: str | None = None,
         topic_name: str = 'Lesson Overview',
+        difficulty: str = 'intermediate',
+        mastery_brief: str = '',
+        length_mode: str = 'standard',
+        voice1: str | None = None,
+        voice2: str | None = None,
+        episode_override: dict[str, Any] | None = None,
         user=None,
+        progress_cb: Callable[..., None] | None = None,
+        pace_seconds: float = 0.0,
     ) -> dict[str, Any]:
-        """Generate validated script, synthesize TTS, merge via FFmpeg, and return temp MP3 path."""
-        host1 = (person1 or 'Host 1').strip()[:100]
-        host2 = (person2 or 'Host 2').strip()[:100]
-        theme = (instruction or 'Cover the core ideas naturally.').strip()[:500]
+        """Generate structured chaptered episode, synthesize multi-voice Gemini TTS, assemble MP3."""
+        host1 = (person1 or 'Dr. Maya').strip()[:100]
+        host2 = (person2 or 'Alex').strip()[:100]
+        theme = (instruction or 'Cover core intuition, a concrete example, and a common misconception.').strip()[:500]
         style_guidance = (system_prompt or '')[:1200]
 
-        def _generate(retry_feedback: str) -> PodcastScriptOutput:
-            script, _ = invoke_structured(
-                PODCAST_SCRIPT_PROMPT,
-                {
-                    'person1': host1,
-                    'person2': host2,
-                    'instruction': theme,
-                    'style_guidance': style_guidance,
-                    'retry_feedback': retry_feedback,
-                    'content': text[:12000],
-                },
-                PodcastScriptOutput,
-                activity_type='podcast',
+        def _emit(status: str, pct: int, msg: str, *, completed_stage: str | None = None) -> None:
+            if progress_cb:
+                progress_cb(
+                    status=status,
+                    progress_percent=pct,
+                    progress_message=msg,
+                    current_stage=status,
+                    mark_completed_stage=completed_stage,
+                )
+
+        _emit('planning', 12, 'Planning chaptered podcast episode...')
+        if episode_override:
+            ep = PodcastEpisodeOutput.model_validate(episode_override)
+            review_status = 'approved'
+            review_feedback = 'Pre-validated episode script supplied.'
+        else:
+            wf = self.generate_episode_script(
+                text=text,
+                topic_name=topic_name,
+                host1=host1,
+                host2=host2,
+                instruction=theme,
+                style_guidance=style_guidance,
+                difficulty=difficulty,
+                mastery_brief=mastery_brief,
+                length_mode=length_mode,
                 user=user,
-                temperature=0.5,
-                max_output_tokens=4096,
             )
-            return script
+            ep = wf.value
+            review_status = wf.review_status
+            review_feedback = wf.feedback
 
-        wf: ValidatedWorkflowResult[PodcastScriptOutput] = run_validated_workflow(
-            generate_fn=_generate,
-            serialize_fn=lambda s: s.model_dump_json(),
-            topic=topic_name,
-            content_type='podcast_script',
-            user_requirements=f'{theme}\n{style_guidance}'.strip(),
-            user=user,
-        )
+        _emit('validating', 30, f'Validated {len(ep.chapters)} chapters.', completed_stage='planning')
 
-        script_turns = [t.model_dump() for t in wf.value.conversation]
-        audio_path, duration_seconds = self._synthesize_and_concat(script_turns, host1)
+        # Flatten chapter turns while preserving chapter titles and deterministic voice mapping
+        flat_turns: list[dict[str, Any]] = []
+        for ch in ep.chapters:
+            for turn in ch.turns:
+                flat_turns.append({
+                    'speaker': turn.speaker.strip(),
+                    'text': turn.text.strip(),
+                    'chapter_title': ch.chapter_title.strip(),
+                })
 
-        return {
-            'audio_path': audio_path,
-            'duration_seconds': duration_seconds,
-            'script': script_turns,
-            'review_status': wf.review_status,
-            'review_feedback': wf.feedback,
-            'person1': host1,
-            'person2': host2,
+        speaker_voices = {
+            host1.lower(): (voice1 or self.default_voice_1),
+            host2.lower(): (voice2 or self.default_voice_2),
         }
+        # Map any slight alias variation deterministically to alternating voices
+        for t in flat_turns:
+            key = t['speaker'].lower()
+            if key not in speaker_voices:
+                speaker_voices[key] = (
+                    voice2 or self.default_voice_2
+                    if len(speaker_voices) % 2 == 1
+                    else voice1 or self.default_voice_1
+                )
 
-    def _synthesize_and_concat(self, turns: list[dict[str, str]], person1_role: str) -> tuple[str, int | None]:
-        """Synthesize Edge-TTS segments in isolated loop and merge cleanly via FFmpeg."""
         output_dir = os.path.join(settings.MEDIA_ROOT, 'podcasts')
         os.makedirs(output_dir, exist_ok=True)
-        workdir = tempfile.mkdtemp(prefix='podcast_seg_')
         final_path = os.path.join(output_dir, f'podcast_{uuid.uuid4().hex[:12]}.mp3')
 
-        async def _build_segments() -> list[str]:
-            paths: list[str] = []
-            for idx, turn in enumerate(turns):
-                text = (turn.get('text') or '').strip()
-                speaker = (turn.get('speaker') or '').strip()
-                if not text:
-                    continue
-                voice = self.voice_map['person1'] if speaker.lower() == person1_role.lower() else self.voice_map['person2']
-                seg_path = os.path.join(workdir, f'seg_{idx:03d}.mp3')
-                await edge_tts.Communicate(text, voice).save(seg_path)
-                paths.append(seg_path)
-            return paths
-
-        try:
-            # Always run inside a dedicated event loop (safe under WSGI and ASGI).
-            loop = asyncio.new_event_loop()
-            try:
-                segment_files = loop.run_until_complete(_build_segments())
-            finally:
-                loop.close()
-
-            if not segment_files:
-                raise RuntimeError('No podcast audio segments were generated.')
-
-            list_file = os.path.join(workdir, 'concat.txt')
-            with open(list_file, 'w', encoding='utf-8') as f:
-                for path in segment_files:
-                    escaped = os.path.abspath(path).replace("'", "'\\''")
-                    f.write(f"file '{escaped}'\n")
-
-            ffmpeg = shutil.which('ffmpeg')
-            if ffmpeg:
-                cmd = [
-                    ffmpeg, '-y',
-                    '-f', 'concat', '-safe', '0',
-                    '-i', list_file,
-                    '-c:a', 'libmp3lame', '-b:a', '128k',
-                    final_path,
-                ]
-                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180, check=False)  # noqa: S603 - resolved ffmpeg path, arg list
-                if proc.returncode != 0:
-                    raise RuntimeError('FFmpeg audio merge failed.')
-            else:
-                raise RuntimeError('FFmpeg is required to merge podcast audio segments cleanly.')
-
-            duration = _probe_duration(final_path)
-            return final_path, duration
-        finally:
-            shutil.rmtree(workdir, ignore_errors=True)
-
-
-def _probe_duration(path: str) -> int | None:
-    ffprobe = shutil.which('ffprobe')
-    if not ffprobe:
-        return None
-    try:
-        res = subprocess.run(  # noqa: S603 - resolved ffprobe path, arg list
-            [ffprobe, '-v', 'quiet', '-show_entries', 'format=duration', '-of', 'csv=p=0', path],
-            capture_output=True, text=True, timeout=30, check=True,
+        _emit('synthesizing_audio', 45, f'Synthesizing {len(flat_turns)} multi-speaker turns via Gemini TTS...')
+        segments, chapters, duration_s, tts_model = self.tts.synthesize_dialogue_turns(
+            flat_turns,
+            speaker_voices=speaker_voices,
+            output_mp3=final_path,
+            user=user,
+            pace_seconds=pace_seconds,
         )
-        return int(float(res.stdout.strip()))
-    except Exception:
-        return None
+
+        transcript = [
+            {
+                'index': seg.index,
+                'speaker': seg.speaker,
+                'voice': seg.voice_name,
+                'chapter_title': seg.chapter_title,
+                'text': seg.text,
+                'start_seconds': seg.start_seconds,
+                'end_seconds': seg.end_seconds,
+                'duration_seconds': seg.duration_seconds,
+                'cache_hit': seg.cache_hit,
+            }
+            for seg in segments
+        ]
+        word_count = sum(len(s.text.split()) for s in segments)
+        return {
+            'audio_path': final_path,
+            'duration_seconds': int(round(duration_s)),
+            'episode_title': ep.episode_title,
+            'summary': ep.summary,
+            'key_takeaways': ep.key_takeaways,
+            'chapters': chapters,
+            'transcript': transcript,
+            'script': transcript,
+            'word_count': word_count,
+            'turn_count': len(transcript),
+            'review_status': review_status,
+            'review_feedback': review_feedback,
+            'person1': host1,
+            'person2': host2,
+            'voice1': voice1 or self.default_voice_1,
+            'voice2': voice2 or self.default_voice_2,
+            'tts_model': tts_model,
+            'cache_hits': sum(1 for s in segments if s.cache_hit),
+        }
 
 
 _podcast_service: PodcastService | None = None

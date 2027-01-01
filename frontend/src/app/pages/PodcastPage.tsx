@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Sidebar } from '../components/Sidebar';
+import { AudioEpisodePlayer } from '../components/AudioEpisodePlayer';
 import { podcastAPI, getMediaUrl } from '../../services/api';
 
 interface PersonaOption {
@@ -15,8 +16,9 @@ const PodcastPage: React.FC = () => {
   const [personaOptions, setPersonaOptions] = useState<PersonaOption[]>([]);
   const [selectedPersonas, setSelectedPersonas] = useState<PersonaOption | null>(null);
   const [scenarioOptions, setScenarioOptions] = useState<string[]>([]);
-  const [selectedScenario, setSelectedScenario] = useState<string | null>(null);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
+  const [episodeMeta, setEpisodeMeta] = useState<any>(null);
+  const [lengthMode, setLengthMode] = useState<'concise' | 'standard'>('standard');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -57,7 +59,6 @@ const PodcastPage: React.FC = () => {
   };
 
   const handleScenarioSelect = async (scenario: string) => {
-    setSelectedScenario(scenario);
     setCurrentStep('generating');
     setLoading(true);
     setError(null);
@@ -68,9 +69,11 @@ const PodcastPage: React.FC = () => {
         instruction: scenario,
         person1: selectedPersonas?.person1,
         person2: selectedPersonas?.person2,
+        length_mode: lengthMode,
       });
-      
+
       setAudioUrl(response.audio_url);
+      setEpisodeMeta(response);
       setCurrentStep('complete');
     } catch (err: any) {
       setError(err.response?.data?.error || 'Failed to generate podcast');
@@ -86,8 +89,8 @@ const PodcastPage: React.FC = () => {
     setPersonaOptions([]);
     setSelectedPersonas(null);
     setScenarioOptions([]);
-    setSelectedScenario(null);
     setAudioUrl(null);
+    setEpisodeMeta(null);
     setError(null);
   };
 
@@ -295,63 +298,32 @@ const PodcastPage: React.FC = () => {
 
         {/* Step 5: Complete */}
         {currentStep === 'complete' && audioUrl && (
-          <div className="bg-white rounded-lg shadow-sm p-6">
-            <div className="flex items-center justify-center mb-6">
-              <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center">
-                <svg
-                  className="w-8 h-8 text-green-600"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M5 13l4 4L19 7"
-                  />
-                </svg>
-              </div>
-            </div>
-            <h2 className="text-2xl font-bold text-neutral-900 mb-4 text-center">
-              Podcast Generated Successfully!
-            </h2>
-            <div className="bg-neutral-50 rounded-lg p-6 mb-6">
-              <div className="mb-4">
-                <p className="text-sm text-neutral-600 mb-1">Personas</p>
-                <p className="font-semibold">
-                  {selectedPersonas?.person1} & {selectedPersonas?.person2}
-                </p>
-              </div>
-              <div className="mb-4">
-                <p className="text-sm text-neutral-600 mb-1">Scenario</p>
-                <p className="font-semibold">{selectedScenario}</p>
-              </div>
-              <div>
-                <p className="text-sm text-neutral-600 mb-2">Audio</p>
-                <audio
-                  controls
-                  className="w-full"
-                  src={getMediaUrl(audioUrl)}
-                >
-                  Your browser does not support the audio element.
-                </audio>
-              </div>
-            </div>
-            <div className="flex gap-4">
+          <div className="bg-white rounded-lg shadow-sm p-6 space-y-5">
+            <AudioEpisodePlayer
+              audioUrl={getMediaUrl(audioUrl) || audioUrl}
+              title={episodeMeta?.episode_title || 'Generated Educational Podcast'}
+              summary={episodeMeta?.summary}
+              keyTakeaways={episodeMeta?.key_takeaways || []}
+              person1={episodeMeta?.person1 || selectedPersonas?.person1}
+              person2={episodeMeta?.person2 || selectedPersonas?.person2}
+              chapters={episodeMeta?.chapters || []}
+              transcript={episodeMeta?.transcript || []}
+              durationSeconds={episodeMeta?.duration_seconds}
+              ttsModel={episodeMeta?.tts_model}
+            />
+            <div className="flex flex-wrap gap-3">
               <button
                 className="flex-1 px-6 py-2 bg-neutral-900 text-white rounded-lg hover:bg-neutral-800"
                 onClick={resetFlow}
               >
                 Create Another Podcast
               </button>
-              <a
-                href={getMediaUrl(audioUrl)}
-                download
-                className="flex-1 px-6 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-neutral-50 text-center"
+              <button
+                className="px-4 py-2 border border-neutral-300 text-neutral-700 rounded-lg text-sm hover:bg-neutral-50"
+                onClick={() => setLengthMode(lengthMode === 'standard' ? 'concise' : 'standard')}
               >
-                Download Audio
-              </a>
+                Next length: {lengthMode === 'standard' ? 'Standard' : 'Concise'}
+              </button>
             </div>
           </div>
         )}

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { podcastAPI, getMediaUrl } from '../../../services/api';
-import { Loader2, Headphones, ChevronRight, Download, Play } from 'lucide-react';
+import { Loader2, Headphones, ChevronRight } from 'lucide-react';
+import { AudioEpisodePlayer } from '../AudioEpisodePlayer';
 import { Button } from './button';
 import {
   Dialog,
@@ -44,9 +45,9 @@ export function PodcastDialog({
   const [customPerson1, setCustomPerson1] = useState<string>('');
   const [customPerson2, setCustomPerson2] = useState<string>('');
   const [scenarioOptions, setScenarioOptions] = useState<string[]>([]);
-  const [selectedScenario, setSelectedScenario] = useState<string | null>(null);
   const [customScenario, setCustomScenario] = useState<string>('');
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
+  const [episodeMeta, setEpisodeMeta] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -128,7 +129,6 @@ export function PodcastDialog({
     }
 
     const scenario = customScenario.trim();
-    setSelectedScenario(scenario);
     setCurrentStep('generating');
     setLoading(true);
     setError(null);
@@ -145,6 +145,7 @@ export function PodcastDialog({
       });
 
       setAudioUrl(response.audio_url);
+      setEpisodeMeta(response);
       setCurrentStep('complete');
 
       // Notify parent component
@@ -170,7 +171,6 @@ export function PodcastDialog({
   };
 
   const handleScenarioSelect = async (scenario: string) => {
-    setSelectedScenario(scenario);
     setCurrentStep('generating');
     setLoading(true);
     setError(null);
@@ -187,6 +187,7 @@ export function PodcastDialog({
       });
 
       setAudioUrl(response.audio_url);
+      setEpisodeMeta(response);
       setCurrentStep('complete');
 
       // Notify parent component
@@ -219,9 +220,9 @@ export function PodcastDialog({
     setCustomPerson1('');
     setCustomPerson2('');
     setScenarioOptions([]);
-    setSelectedScenario(null);
     setCustomScenario('');
     setAudioUrl(null);
+    setEpisodeMeta(null);
     setError(null);
     onOpenChange(false);
   };
@@ -532,64 +533,22 @@ export function PodcastDialog({
         {/* Step: Complete */}
         {currentStep === 'complete' && audioUrl && (
           <div className="space-y-4">
-            <div className="flex items-center justify-center mb-4">
-              <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center">
-                <Play className="w-8 h-8 text-green-600" />
-              </div>
-            </div>
-
-            <div className="text-center mb-4">
-              <h3 className="text-lg font-semibold text-gray-900 mb-1">
-                Podcast Ready!
-              </h3>
-              <p className="text-sm text-gray-600">
-                Your audio conversation has been generated
-              </p>
-            </div>
-
-            <div className="bg-gray-50 rounded-lg p-4 space-y-3">
-              <div>
-                <p className="text-xs text-gray-500 mb-1">Speakers</p>
-                <p className="text-sm font-medium text-gray-900">
-                  {selectedPersonas?.person1} & {selectedPersonas?.person2}
-                </p>
-              </div>
-              <div>
-                <p className="text-xs text-gray-500 mb-1">Focus</p>
-                <p className="text-sm font-medium text-gray-900">
-                  {selectedScenario}
-                </p>
-              </div>
-              <div>
-                <p className="text-xs text-gray-500 mb-2">Audio</p>
-                <audio
-                  controls
-                  className="w-full"
-                  src={getAudioUrl()}
-                >
-                  Your browser does not support the audio element.
-                </audio>
-              </div>
-            </div>
-
-            <div className="flex gap-2">
-              <Button
-                variant="outline"
-                onClick={handleClose}
-                className="flex-1"
-              >
+            <AudioEpisodePlayer
+              audioUrl={getAudioUrl()}
+              title={episodeMeta?.episode_title || `${topicName} — Podcast`}
+              summary={episodeMeta?.summary}
+              keyTakeaways={episodeMeta?.key_takeaways || []}
+              person1={episodeMeta?.person1 || selectedPersonas?.person1}
+              person2={episodeMeta?.person2 || selectedPersonas?.person2}
+              chapters={episodeMeta?.chapters || []}
+              transcript={episodeMeta?.transcript || []}
+              durationSeconds={episodeMeta?.duration_seconds}
+              ttsModel={episodeMeta?.tts_model}
+            />
+            <div className="flex justify-end">
+              <Button variant="outline" onClick={handleClose}>
                 Close
               </Button>
-              <a
-                href={getAudioUrl()}
-                download={`${topicName.replace(/[^a-z0-9]/gi, '_')}_podcast.mp3`}
-                className="flex-1"
-              >
-                <Button variant="default" className="w-full gap-2">
-                  <Download className="w-4 h-4" />
-                  Download
-                </Button>
-              </a>
             </div>
           </div>
         )}
