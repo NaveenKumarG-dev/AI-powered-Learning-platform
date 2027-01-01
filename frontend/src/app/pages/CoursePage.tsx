@@ -69,41 +69,57 @@ export default function CoursePage() {
     }
   };
 
+  const getModuleDurationMinutes = (mod: (typeof syllabus.modules)[number]) => {
+    if (mod.estimated_duration_minutes && mod.estimated_duration_minutes > 0) {
+      return mod.estimated_duration_minutes;
+    }
+    return mod.topics.reduce((sum, t) => sum + (t.estimated_duration_minutes || 0), 0);
+  };
+
   return (
-    <div className="max-w-5xl mx-auto px-6 py-8">
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
       {/* Course Header */}
       <div className="mb-8">
         <div className="flex items-center gap-2 text-sm text-neutral-500 mb-3">
           <Sparkles className="w-4 h-4 text-neutral-700" />
           <span>AI-Personalized Course</span>
         </div>
-        <div className="flex items-start justify-between gap-4 mb-2">
-          <h1 className="text-3xl font-semibold text-neutral-900 flex-1">{courseName}</h1>
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 mb-2">
+          <h1 className="text-2xl sm:text-3xl font-semibold text-neutral-900 flex-1">{courseName}</h1>
           <Button
             onClick={() => setStructureDialogOpen(true)}
             variant="outline"
-            className="shrink-0"
+            className="shrink-0 w-full sm:w-auto"
           >
             <ListTree className="w-4 h-4 mr-2" />
             View Course Structure
           </Button>
         </div>
-        <div className="flex items-center gap-4 text-sm text-neutral-500">
+        <div className="flex flex-wrap items-center gap-3 sm:gap-4 text-sm text-neutral-500">
           <Badge
             className={cn(
               'text-xs capitalize',
-              difficultyColor(syllabus.difficulty_level || syllabus.knowledge_level || 'Beginner')
+              difficultyColor(syllabus.diagnosed_level || syllabus.difficulty_level || syllabus.knowledge_level || 'Beginner')
             )}
           >
-            {syllabus.difficulty_level || syllabus.knowledge_level}
+            {syllabus.diagnosed_level
+              ? `Your level: ${syllabus.diagnosed_level}`
+              : (syllabus.difficulty_level || syllabus.knowledge_level)}
           </Badge>
+          {syllabus.catalog_difficulty &&
+            syllabus.diagnosed_level &&
+            syllabus.catalog_difficulty.toLowerCase() !== syllabus.diagnosed_level.toLowerCase() && (
+              <Badge variant="outline" className="text-xs capitalize">
+                Catalog: {syllabus.catalog_difficulty}
+              </Badge>
+            )}
           <span className="flex items-center gap-1">
             <Layers className="w-4 h-4" />
-            {syllabus.total_modules} modules
+            {syllabus.total_modules} {syllabus.total_modules === 1 ? 'module' : 'modules'}
           </span>
           <span className="flex items-center gap-1">
             <BookOpen className="w-4 h-4" />
-            {totalTopics} topics
+            {totalTopics} {totalTopics === 1 ? 'topic' : 'topics'}
           </span>
         </div>
       </div>
@@ -196,7 +212,7 @@ export default function CoursePage() {
               </div>
 
               {/* Module meta */}
-              <div className="flex items-center gap-4 mb-3 ml-13">
+              <div className="flex flex-wrap items-center gap-3 sm:gap-4 mb-3 sm:ml-13">
                 <Badge
                   className={cn(
                     'text-[10px] capitalize',
@@ -207,16 +223,18 @@ export default function CoursePage() {
                 </Badge>
                  <span className="text-xs text-neutral-500 flex items-center gap-1">
                   <BookOpen className="w-3 h-3" />
-                  {mod.topics.length} topics
+                  {mod.topics.length} {mod.topics.length === 1 ? 'topic' : 'topics'}
                 </span>
-                 <span className="text-xs text-neutral-500 flex items-center gap-1">
-                  <Clock className="w-3 h-3" />
-                  {mod.estimated_duration_minutes} min
-                </span>
+                {getModuleDurationMinutes(mod) > 0 && (
+                  <span className="text-xs text-neutral-500 flex items-center gap-1">
+                    <Clock className="w-3 h-3" />
+                    {getModuleDurationMinutes(mod)} min
+                  </span>
+                )}
               </div>
 
               {/* Module progress bar */}
-              <div className="ml-13">
+              <div className="sm:ml-13">
                 <Progress value={progress} className="h-2" />
                  <p className="text-xs text-neutral-500 mt-1">
                   {progress}% complete

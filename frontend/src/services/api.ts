@@ -239,8 +239,22 @@ export const progressAPI = {
     enrollment_id: string | number;
     lesson_id: string | number;
     is_completed: boolean;
+    skipped?: boolean;
   }): Promise<any> => {
     const response = await api.post('/lesson-progress/mark_complete/', data);
+    return response.data;
+  },
+  sendStudyHeartbeat: async (data: {
+    enrollment_id: string | number;
+    lesson_id?: string | number;
+    seconds_delta: number;
+  }): Promise<{
+    session_id: number;
+    duration_seconds: number;
+    total_study_time_minutes: number;
+    streak_days: number;
+  }> => {
+    const response = await api.post('/progress/study-heartbeat/', data);
     return response.data;
   },
 };
@@ -377,6 +391,8 @@ export interface MindMapData {
 export interface Syllabus {
   course_name: string;
   knowledge_level?: string;
+  catalog_difficulty?: string;
+  diagnosed_level?: string;
   difficulty_level: string;
   total_modules: number;
   total_estimated_hours?: number;
@@ -388,6 +404,11 @@ export interface EnrollmentResponse {
   assessment_result: {
     knowledge_level: string;
     knowledge_percentage: number;
+    raw_answered_percentage?: number;
+    weighted_score_percentage?: number;
+    diagnosis_confidence?: 'low' | 'moderate' | 'high';
+    contradiction_detected?: boolean;
+    scoring_method?: string;
     correct_answers: number;
     incorrect_answers: number;
     dont_know_answers: number;
@@ -402,12 +423,31 @@ export interface EnrollmentResponse {
   message: string;
 }
 
+export interface CachedTopicContentResponse {
+  exists: boolean;
+  cached?: boolean;
+  lesson_id?: number;
+  content?: string;
+  review_status?: string;
+  review_feedback?: string;
+  remediation_notes?: RemediationNote[];
+  lesson_progress?: {
+    status: 'not_started' | 'viewed' | 'quiz_attempted' | 'needs_review' | 'passed' | 'skipped' | 'completed';
+    mastery_state: 'not_started' | 'attempted' | 'familiar' | 'mastered';
+    is_completed: boolean;
+    best_quiz_score?: number | null;
+    attempts_count?: number;
+    skip_acknowledged?: boolean;
+  };
+}
+
 export interface TopicContentResponse {
   lesson_id: number;
   content: string;
   review_status?: string;
   review_feedback?: string;
   cached?: boolean;
+  lesson_progress?: CachedTopicContentResponse['lesson_progress'];
 }
 
 export type DynamicScriptBlockType = 'text' | 'code' | 'video' | 'mind_map' | 'quiz';
@@ -446,10 +486,22 @@ export interface TopicQuizResponse {
 }
 
 export interface QuizEvaluationResult {
+  attempt_id?: number;
   score: string;
   score_percent: number;
   correct_count: number;
   total_questions: number;
+  passed?: boolean;
+  pass_threshold?: number;
+  mastery_state?: 'not_started' | 'attempted' | 'familiar' | 'mastered';
+  lesson_status?: 'not_started' | 'viewed' | 'quiz_attempted' | 'needs_review' | 'passed' | 'skipped' | 'completed';
+  module_status?: string;
+  module_completed?: boolean;
+  next_module_unlocked?: boolean;
+  overall_progress?: number;
+  attempts_count?: number;
+  best_quiz_score?: number | null;
+  achievements_awarded?: string[];
   weak_areas: string[];
 }
 
@@ -494,6 +546,17 @@ export const assessmentAPI = {
     return response.data;
   },
 
+  getTopicContent: async (params: {
+    enrollment_id: string | number;
+    module_id: string | number;
+    topic_name: string;
+  }): Promise<CachedTopicContentResponse> => {
+    const response = await api.get<CachedTopicContentResponse>('/assessment/topic/content/', {
+      params,
+    });
+    return response.data;
+  },
+
   generateTopicContent: async (data: {
     enrollment_id: string | number;
     module_id: string | number;
@@ -503,6 +566,20 @@ export const assessmentAPI = {
     const response = await api.post<TopicContentResponse>('/assessment/topic/content/', data, {
       timeout: AI_REQUEST_TIMEOUT_MS,
     });
+    return response.data;
+  },
+
+  skipTopic: async (data: {
+    enrollment_id: string | number;
+    lesson_id: string | number;
+  }): Promise<{
+    lesson_id: number;
+    status: string;
+    mastery_state: string;
+    is_completed: boolean;
+    skip_acknowledged: boolean;
+  }> => {
+    const response = await api.post('/assessment/topic/skip/', data);
     return response.data;
   },
 
@@ -714,6 +791,7 @@ export const chatAPI = {
     enrollment_id: string | number;
     lesson_id?: string | number;
     topic_name?: string;
+    scope?: 'course' | 'lesson';
   }): Promise<ChatResponse> => {
     const response = await api.post<ChatResponse>('/chat/', data, { timeout: AI_REQUEST_TIMEOUT_MS });
     return response.data;

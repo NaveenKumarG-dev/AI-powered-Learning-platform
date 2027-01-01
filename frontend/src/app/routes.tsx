@@ -5,14 +5,9 @@ import SignUpPage from './pages/SignUpPage';
 import ForgotPasswordPage from './pages/ForgotPasswordPage';
 import ResetPasswordPage from './pages/ResetPasswordPage';
 import DashboardPage from './pages/DashboardPage';
-import CourseEntryPage from './pages/CourseEntryPage';
 import ProgressPage from './pages/ProgressPage';
 import ModulesPage from './pages/ModulesPage';
 import SettingsPage from './pages/SettingsPage';
-import LearningPreferencePage from './pages/LearningPreferencePage';
-import AssessmentPage from './pages/AssessmentPage';
-import LearningPathPage from './pages/LearningPathPage';
-import FinalQuizPage from './pages/FinalQuizPage';
 import PopularCoursesPage from './pages/PopularCoursesPage';
 import MyCoursesPage from './pages/MyCoursesPage';
 import CoursePage from './pages/CoursePage';
@@ -38,14 +33,15 @@ export const router = createBrowserRouter([
   { path: '/courses/popular', element: guard(<PopularCoursesPage />) },
   { path: '/courses/:courseId', element: guard(<CourseDetailsPage />) },
   { path: '/my-courses', element: guard(<MyCoursesPage />) },
-  { path: '/course-entry', element: guard(<CourseEntryPage />) },
+  // PQA-02: Legacy static prototype routes redirected cleanly to the real catalog flow.
+  { path: '/course-entry', element: <Navigate to="/courses/popular" replace /> },
+  { path: '/learning-preference', element: <Navigate to="/courses/popular" replace /> },
+  { path: '/assessment', element: <Navigate to="/courses/popular" replace /> },
+  { path: '/learning-path', element: <Navigate to="/courses/popular" replace /> },
+  { path: '/final-quiz', element: <Navigate to="/courses/popular" replace /> },
   { path: '/progress', element: guard(<ProgressPage />) },
   { path: '/modules', element: guard(<ModulesPage />) },
   { path: '/settings', element: guard(<SettingsPage />) },
-  { path: '/learning-preference', element: guard(<LearningPreferencePage />) },
-  { path: '/assessment', element: guard(<AssessmentPage />) },
-  { path: '/learning-path', element: guard(<LearningPathPage />) },
-  { path: '/final-quiz', element: guard(<FinalQuizPage />) },
   { path: '/podcast', element: guard(<PodcastPage />) },
   {
     path: '/course/:enrollmentId',

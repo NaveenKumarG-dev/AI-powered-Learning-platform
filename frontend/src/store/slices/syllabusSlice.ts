@@ -49,7 +49,22 @@ interface QuizResult {
   scorePercent: number;
   correctCount: number;
   totalQuestions: number;
+  passed?: boolean;
+  passThreshold?: number;
+  masteryState?: string;
+  lessonStatus?: string;
+  attemptsCount?: number;
+  bestQuizScore?: number | null;
   weakAreas: string[];
+}
+
+export interface TopicProgressMeta {
+  status: 'not_started' | 'viewed' | 'quiz_attempted' | 'needs_review' | 'passed' | 'skipped' | 'completed';
+  masteryState: 'not_started' | 'attempted' | 'familiar' | 'mastered';
+  isCompleted: boolean;
+  bestQuizScore?: number | null;
+  attemptsCount?: number;
+  skipAcknowledged?: boolean;
 }
 
 interface VideoTask {
@@ -88,6 +103,7 @@ export interface SyllabusState {
 
   // Per-topic state keyed by "enrollmentId-moduleIndex-topicIndex"
   topicCompletion: Record<string, boolean>;
+  topicMeta: Record<string, TopicProgressMeta>;
   generatedContent: Record<string, GeneratedContent>;
   generatedQuizzes: Record<string, GeneratedQuiz>;
   generatedDynamicScripts: Record<string, GeneratedDynamicScript>;
@@ -99,6 +115,7 @@ export interface SyllabusState {
 
   // Loading state per operation
   contentLoading: Record<string, boolean>;
+  cacheHydrating: Record<string, boolean>;
   contentErrors: Record<string, string>;
   quizLoading: Record<string, boolean>;
   dynamicScriptLoading: Record<string, boolean>;
@@ -121,6 +138,7 @@ const initialState: SyllabusState = {
   topicMindMapData: {},
   topicMindMapLoading: {},
   topicCompletion: {},
+  topicMeta: {},
   generatedContent: {},
   generatedQuizzes: {},
   generatedDynamicScripts: {},
@@ -130,6 +148,7 @@ const initialState: SyllabusState = {
   remediationContent: {},
   activeResourceView: {},
   contentLoading: {},
+  cacheHydrating: {},
   contentErrors: {},
   quizLoading: {},
   dynamicScriptLoading: {},
@@ -194,6 +213,67 @@ export const generateTopicMindMap = createAsyncThunk(
     } catch (error: any) {
       return rejectWithValue(
         error.response?.data?.error || 'Failed to generate topic mind map'
+      );
+    }
+  }
+);
+
+export const fetchCachedTopicContent = createAsyncThunk(
+  'syllabus/fetchCachedTopicContent',
+  async (
+    data: {
+      enrollmentId: string | number;
+      moduleId: string | number;
+      topicName: string;
+      moduleIndex: number;
+      topicIndex: number;
+    },
+    { rejectWithValue }
+  ) => {
+    try {
+      const response = await assessmentAPI.getTopicContent({
+        enrollment_id: data.enrollmentId,
+        module_id: data.moduleId,
+        topic_name: data.topicName,
+      });
+      return {
+        ...response,
+        moduleIndex: data.moduleIndex,
+        topicIndex: data.topicIndex,
+      };
+    } catch (error: any) {
+      return rejectWithValue(
+        error.response?.data?.error || 'Failed to check cached content'
+      );
+    }
+  }
+);
+
+export const skipTopicAhead = createAsyncThunk(
+  'syllabus/skipTopicAhead',
+  async (
+    data: {
+      enrollmentId: string | number;
+      lessonId: string | number;
+      moduleIndex: number;
+      topicIndex: number;
+    },
+    { rejectWithValue }
+  ) => {
+    try {
+      const response = await assessmentAPI.skipTopic({
+        enrollment_id: data.enrollmentId,
+        lesson_id: data.lessonId,
+      });
+      return {
+        ...response,
+        enrollmentId: data.enrollmentId,
+        moduleIndex: data.moduleIndex,
+        topicIndex: data.topicIndex,
+      };
+    } catch (error: any) {
+      return rejectWithValue(
+        error.response?.data?.error || 'Failed to skip topic'
       );
     }
   }
@@ -588,11 +668,67 @@ const syllabusSlice = createSlice({
         state.error = action.payload as string;
       });
 
+    // fetchCachedTopicContent (read-only hydration — 0 LLM calls)
+    builder
+      .addCase(fetchCachedTopicContent.pending, (state, action) => {
+        const key = topicId(state.enrollmentId, action.meta.arg.moduleIndex, action.meta.arg.topicIndex);
+        state.cacheHydrating[key] = true;
+      })
+      .addCase(fetchCachedTopicContent.fulfilled, (state, action) => {
+        const key = topicId(state.enrollmentId, action.payload.moduleIndex, action.payload.topicIndex);
+        state.cacheHydrating[key] = false;
+        if (action.payload.exists && action.payload.lesson_id && action.payload.content) {
+          state.generatedContent[key] = {
+            lessonId: action.payload.lesson_id,
+            content: action.payload.content,
+            generatedAt: new Date().toISOString(),
+          };
+          if (Array.isArray(action.payload.remediation_notes) && action.payload.remediation_notes.length > 0) {
+            state.remediationContent[key] = action.payload.remediation_notes.map((n: any) => ({
+              sub_topic: n.sub_topic,
+              content: n.content,
+              generatedAt: new Date().toISOString(),
+            }));
+          }
+          if (action.payload.lesson_progress) {
+            const lp = action.payload.lesson_progress;
+            state.topicCompletion[key] = !!lp.is_completed && lp.mastery_state === 'mastered';
+            state.topicMeta[key] = {
+              status: lp.status,
+              masteryState: lp.mastery_state,
+              isCompleted: !!lp.is_completed,
+              bestQuizScore: lp.best_quiz_score,
+              attemptsCount: lp.attempts_count,
+              skipAcknowledged: lp.skip_acknowledged,
+            };
+          }
+        }
+      })
+      .addCase(fetchCachedTopicContent.rejected, (state, action) => {
+        const key = topicId(state.enrollmentId, action.meta.arg.moduleIndex, action.meta.arg.topicIndex);
+        state.cacheHydrating[key] = false;
+      });
+
+    // skipTopicAhead (clearly separated from mastery!)
+    builder.addCase(skipTopicAhead.fulfilled, (state, action) => {
+      const key = topicId(action.payload.enrollmentId, action.payload.moduleIndex, action.payload.topicIndex);
+      state.topicCompletion[key] = false;
+      state.topicMeta[key] = {
+        status: 'skipped',
+        masteryState: (action.payload.mastery_state as TopicProgressMeta['masteryState']) || 'not_started',
+        isCompleted: false,
+        skipAcknowledged: true,
+        bestQuizScore: state.topicMeta[key]?.bestQuizScore ?? null,
+        attemptsCount: state.topicMeta[key]?.attemptsCount ?? 0,
+      };
+    });
+
     // generateTopicContent
     builder
       .addCase(generateTopicContent.pending, (state, action) => {
         const key = topicId(state.enrollmentId, action.meta.arg.moduleIndex, action.meta.arg.topicIndex);
         state.contentLoading[key] = true;
+        delete state.contentErrors[key];
       })
       .addCase(generateTopicContent.fulfilled, (state, action) => {
         const key = topicId(state.enrollmentId, action.payload.moduleIndex, action.payload.topicIndex);
@@ -602,6 +738,18 @@ const syllabusSlice = createSlice({
           content: action.payload.content,
           generatedAt: new Date().toISOString(),
         };
+        if (action.payload.lesson_progress) {
+          const lp = action.payload.lesson_progress;
+          state.topicCompletion[key] = !!lp.is_completed && lp.mastery_state === 'mastered';
+          state.topicMeta[key] = {
+            status: lp.status,
+            masteryState: lp.mastery_state,
+            isCompleted: !!lp.is_completed,
+            bestQuizScore: lp.best_quiz_score,
+            attemptsCount: lp.attempts_count,
+            skipAcknowledged: lp.skip_acknowledged,
+          };
+        }
       })
       .addCase(generateTopicContent.rejected, (state, action) => {
         const key = topicId(state.enrollmentId, action.meta.arg.moduleIndex, action.meta.arg.topicIndex);
@@ -661,13 +809,31 @@ const syllabusSlice = createSlice({
       })
       .addCase(evaluateTopicQuiz.fulfilled, (state, action) => {
         const key = topicId(state.enrollmentId, action.payload.moduleIndex, action.payload.topicIndex);
+        const ev = action.payload.evaluation;
+        const passed = typeof ev.passed === 'boolean' ? ev.passed : ev.score_percent >= (ev.pass_threshold ?? 80);
         state.quizEvaluating[key] = false;
         state.quizResults[key] = {
-          score: action.payload.evaluation.score,
-          scorePercent: action.payload.evaluation.score_percent,
-          correctCount: action.payload.evaluation.correct_count,
-          totalQuestions: action.payload.evaluation.total_questions,
-          weakAreas: action.payload.evaluation.weak_areas,
+          score: ev.score,
+          scorePercent: ev.score_percent,
+          correctCount: ev.correct_count,
+          totalQuestions: ev.total_questions,
+          passed,
+          passThreshold: ev.pass_threshold ?? 80,
+          masteryState: ev.mastery_state,
+          lessonStatus: ev.lesson_status,
+          attemptsCount: ev.attempts_count,
+          bestQuizScore: ev.best_quiz_score,
+          weakAreas: ev.weak_areas,
+        };
+        // PQA-01: ONLY set topicCompletion=true when quiz actually passes the mastery threshold!
+        state.topicCompletion[key] = !!passed;
+        state.topicMeta[key] = {
+          status: (ev.lesson_status as TopicProgressMeta['status']) || (passed ? 'completed' : 'needs_review'),
+          masteryState: (ev.mastery_state as TopicProgressMeta['masteryState']) || (passed ? 'mastered' : 'attempted'),
+          isCompleted: !!passed,
+          bestQuizScore: ev.best_quiz_score ?? ev.score_percent,
+          attemptsCount: ev.attempts_count ?? ((state.topicMeta[key]?.attemptsCount ?? 0) + 1),
+          skipAcknowledged: false,
         };
       })
       .addCase(evaluateTopicQuiz.rejected, (state, action) => {
@@ -768,7 +934,18 @@ const syllabusSlice = createSlice({
             module.topics.forEach((topic, tIdx) => {
               if (topic.topic_name === item.lesson_title) {
                 const key = topicId(enrollmentId, mIdx, tIdx);
-                state.topicCompletion[key] = item.is_completed;
+                const mastered =
+                  !!item.is_completed &&
+                  (!item.mastery_state || item.mastery_state === 'mastered');
+                state.topicCompletion[key] = mastered;
+                state.topicMeta[key] = {
+                  status: item.status || (mastered ? 'completed' : 'not_started'),
+                  masteryState: item.mastery_state || (mastered ? 'mastered' : 'not_started'),
+                  isCompleted: !!item.is_completed,
+                  bestQuizScore: item.best_quiz_score != null ? Number(item.best_quiz_score) : null,
+                  attemptsCount: item.attempts_count ?? 0,
+                  skipAcknowledged: !!item.skip_acknowledged,
+                };
               }
             });
           });
@@ -893,10 +1070,13 @@ export const selectVideoTask = (
   topicIndex: number
 ) => state.syllabus.videoTasks[topicId(state.syllabus.enrollmentId, moduleIndex, topicIndex)];
 
+const EMPTY_RESOURCES: Resource[] = [];
+const EMPTY_REMEDIATION: RemediationItem[] = [];
+
 export const selectResources = (
   state: { syllabus: SyllabusState },
   lessonId: string | number
-) => state.syllabus.resources[lessonId] || [];
+) => state.syllabus.resources[lessonId] ?? EMPTY_RESOURCES;
 
 export const selectIsTopicComplete = (
   state: { syllabus: SyllabusState },
@@ -908,7 +1088,7 @@ export const selectRemediationContent = (
   state: { syllabus: SyllabusState },
   moduleIndex: number,
   topicIndex: number
-) => state.syllabus.remediationContent[topicId(state.syllabus.enrollmentId, moduleIndex, topicIndex)] || [];
+) => state.syllabus.remediationContent[topicId(state.syllabus.enrollmentId, moduleIndex, topicIndex)] ?? EMPTY_REMEDIATION;
 
 export const selectTopicContentError = (
   state: { syllabus: SyllabusState },
@@ -925,9 +1105,8 @@ export const selectRemediationLoading = (
 /**
  * A module is unlocked if:
  *  - It is module 0 (always unlocked), OR
- *  - ALL topics in the previous module are completed
- * 
- * Note: Users can complete topics even with scores below 80% by clicking "Continue Anyway"
+ *  - ALL topics in the previous module are mastered (`topicCompletion[key] === true`)
+ *    (skipped topics are NOT treated as mastered and never unlock mastery-gated modules).
  */
 export const selectIsModuleUnlocked = (
   state: { syllabus: SyllabusState },
@@ -941,7 +1120,6 @@ export const selectIsModuleUnlocked = (
   const prevModule = syllabus.modules[moduleIndex - 1];
   if (!prevModule) return false;
 
-  // Every topic in the previous module must be completed
   for (let t = 0; t < prevModule.topics.length; t++) {
     const key = topicId(enrollmentId, moduleIndex - 1, t);
     if (!topicCompletion[key]) return false;
@@ -949,6 +1127,13 @@ export const selectIsModuleUnlocked = (
 
   return true;
 };
+
+export const selectTopicMeta = (
+  state: { syllabus: SyllabusState },
+  moduleIndex: number,
+  topicIndex: number
+): TopicProgressMeta | null =>
+  state.syllabus.topicMeta[topicId(state.syllabus.enrollmentId, moduleIndex, topicIndex)] || null;
 
 /**
  * Returns the best (highest) quiz score percent for the given module,

@@ -103,28 +103,52 @@ export default function CodingAssessmentPage() {
     }
   };
 
+  const verificationStatus = problem?.verification_status ?? (problem?.is_verified ? 'verified' : 'unverified');
+  const isVerified = verificationStatus === 'verified';
+
   const backPath =
     eId !== null && moduleIndex !== undefined && topicIndex !== undefined
       ? `/course/${eId}/module/${moduleIndex}/topic/${topicIndex}`
       : '/modules';
 
   return (
-    <div className="min-h-screen bg-neutral-50 p-6 md:p-8">
+    <div className="min-h-screen bg-neutral-50 p-4 sm:p-6 md:p-8">
       <div className="max-w-7xl mx-auto space-y-6">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <Button variant="outline" onClick={() => navigate(backPath)} className="gap-2">
             <ArrowLeft className="w-4 h-4" />
             Back to Topic
           </Button>
-          <div className="text-xs text-neutral-500 flex items-center gap-2">
+          <div className="text-xs text-neutral-500 flex flex-wrap items-center gap-2">
             <span>Model: <span className="font-medium">{problem?.generation_model || 'gemini'}</span></span>
-            {problem?.is_verified && (
-              <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                Verified
-              </span>
+            {problem && (
+              isVerified ? (
+                <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-medium">
+                  Verified
+                </span>
+              ) : (
+                <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-300 font-medium">
+                  {verificationStatus === 'invalid' ? 'Invalid Fixture' : verificationStatus === 'draft' ? 'Draft' : 'Unverified Practice'}
+                </span>
+              )
             )}
           </div>
         </div>
+
+        {problem && !isVerified && (
+          <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 flex items-start gap-3">
+            <AlertCircle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <p className="font-semibold">
+                Unverified AI-generated practice material
+              </p>
+              <p className="text-xs sm:text-sm text-amber-800">
+                Expected outputs have not been sandbox-verified against a reference solution and cannot count toward authoritative grading or mastery.
+                {problem.verification_notes ? ` (${problem.verification_notes})` : ''}
+              </p>
+            </div>
+          </div>
+        )}
 
         {loading ? (
           <div className="bg-white rounded-2xl border border-neutral-200 p-12 flex items-center justify-center">

@@ -42,8 +42,10 @@ export default function ProgressPage() {
   // Group module progress by enrollment/course
   const activeEnrollments = dashboard?.active_enrollments || [];
 
-  // Compute completed modules count
+  // Compute real mastery counts from backend stats & module progress
   const completedModules = moduleProgress.filter((p) => p.status === 'completed').length;
+  const masteredLessons = stats?.mastered_lessons_count ?? 0;
+  const passedQuizzes = stats?.passed_quizzes_count ?? 0;
 
   // Compute average quiz score from module progress
 
@@ -89,24 +91,27 @@ export default function ProgressPage() {
                 <p className="text-neutral-200">Complete</p>
               </div>
             </div>
-            <div className="w-full h-4 bg-white bg-opacity-20 rounded-full overflow-hidden">
+            <div className="w-full h-4 bg-white/20 rounded-full overflow-hidden">
               <div
                 className="h-full bg-white rounded-full transition-all duration-500"
-                style={{ width: `${overallProgress}%` }}
+                style={{ width: `${Math.max(0, Math.min(100, overallProgress))}%` }}
               />
             </div>
           </div>
 
           {/* Stats Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
             <div className="surface-card p-6">
               <div className="flex items-center justify-between mb-4">
                 <div className="w-12 h-12 bg-green-100 rounded-xl flex items-center justify-center">
                   <CheckCircle2 className="w-6 h-6 text-green-600" />
                 </div>
               </div>
-              <p className="text-neutral-600 text-sm mb-1">Modules Completed</p>
-              <p className="text-3xl font-bold text-neutral-900">{completedModules}</p>
+              <p className="text-neutral-600 text-sm mb-1">Mastered Lessons</p>
+              <p className="text-3xl font-bold text-neutral-900">{masteredLessons}</p>
+              <p className="text-xs text-neutral-500 mt-1">
+                {completedModules} {completedModules === 1 ? 'module' : 'modules'} mastered • {passedQuizzes} passed {passedQuizzes === 1 ? 'quiz' : 'quizzes'}
+              </p>
             </div>
 
             <div className="surface-card p-6">
@@ -165,7 +170,7 @@ export default function ProgressPage() {
                         <div className="flex items-center gap-4">
                           {totalCount > 0 && (
                             <span className="text-sm text-neutral-600">
-                              {completedCount}/{totalCount} modules
+                              {completedCount}/{totalCount} {totalCount === 1 ? 'module' : 'modules'}
                             </span>
                           )}
                           <span className="text-sm font-medium text-neutral-900">{Math.round(progress)}%</span>

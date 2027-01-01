@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import {
   Dialog,
   DialogContent,
+  DialogTitle,
 } from './ui/dialog';
 import { Button } from './ui/button';
 import { Card, CardContent } from './ui/card';
@@ -144,8 +145,9 @@ export default function AssessmentDialog({
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="fixed inset-0 z-[100] flex w-screen h-screen max-w-none translate-x-0 translate-y-0 border-none bg-white p-0 shadow-none duration-0 sm:max-w-none rounded-none m-0 left-0 top-0">
+        <DialogTitle className="sr-only">Course Knowledge Assessment</DialogTitle>
         <div className="w-full h-full overflow-y-auto bg-slate-50 flex flex-col">
-          <div className="max-w-4xl mx-auto w-full p-6 md:p-12 lg:p-20 flex-1 flex flex-col">
+          <div className="max-w-4xl mx-auto w-full p-4 sm:p-6 md:p-12 lg:p-16 flex-1 flex flex-col">
             {step === 'loading' && (
               <div className="flex-1 flex flex-col items-center justify-center py-20">
                 <Loader2 className="w-16 h-16 animate-spin text-blue-600 mb-6" />
@@ -298,13 +300,13 @@ export default function AssessmentDialog({
                 <div className="space-y-10">
                   {questions.map((question, index) => (
                     <Card key={index} className="border-none shadow-sm hover:shadow-md transition-all rounded-3xl overflow-hidden bg-white">
-                      <CardContent className="p-10">
-                        <div className="mb-10">
-                          <div className="flex items-center gap-3 mb-4">
+                      <CardContent className="p-5 sm:p-8 md:p-10">
+                        <div className="mb-8 sm:mb-10">
+                          <div className="flex flex-wrap items-center gap-2 sm:gap-3 mb-4">
                             <span className="bg-blue-600 text-white text-xs font-black px-3 py-1.5 rounded-full uppercase tracking-widest">Question {index + 1}</span>
                             <span className="text-sm text-gray-400 font-bold uppercase tracking-wider">Topic: {question.topic}</span>
                           </div>
-                          <Label className="text-3xl font-extrabold text-gray-900 leading-tight block">
+                          <Label className="text-xl sm:text-2xl md:text-3xl font-extrabold text-gray-900 leading-tight block">
                             {question.question_text}
                           </Label>
                         </div>
@@ -312,18 +314,18 @@ export default function AssessmentDialog({
                         <RadioGroup
                           value={answers[index]?.toString()}
                           onValueChange={(value) => handleAnswerChange(index, parseInt(value))}
-                          className="grid grid-cols-1 gap-5"
+                          className="grid grid-cols-1 gap-4 sm:gap-5"
                         >
                           {(question.options || []).map((option, optionIndex) => (
                             <div
                               key={optionIndex}
                               onClick={() => handleAnswerChange(index, optionIndex)}
-                              className={`flex items-start space-x-5 p-6 rounded-2xl border-2 transition-all cursor-pointer group ${answers[index] === optionIndex ? 'border-blue-500 bg-blue-50/80 shadow-md translate-x-1' : 'border-gray-100 hover:border-gray-200 hover:bg-gray-50'}`}
+                              className={`flex items-start space-x-3 sm:space-x-5 p-4 sm:p-6 rounded-2xl border-2 transition-all cursor-pointer group ${answers[index] === optionIndex ? 'border-blue-500 bg-blue-50/80 shadow-md sm:translate-x-1' : 'border-gray-100 hover:border-gray-200 hover:bg-gray-50'}`}
                             >
                               <RadioGroupItem value={optionIndex.toString()} id={`q${index}-opt${optionIndex}`} className="mt-1" />
                               <Label
                                 htmlFor={`q${index}-opt${optionIndex}`}
-                                className="cursor-pointer flex-1 text-xl font-semibold text-gray-800 leading-relaxed group-hover:text-gray-900 transition-colors"
+                                className="cursor-pointer flex-1 text-base sm:text-xl font-semibold text-gray-800 leading-relaxed group-hover:text-gray-900 transition-colors"
                               >
                                 {option}
                               </Label>
@@ -391,20 +393,41 @@ export default function AssessmentDialog({
                           <h3 className="font-black text-3xl text-gray-900">Student Profile</h3>
                         </div>
 
-                        <div className="grid grid-cols-2 gap-10">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 sm:gap-10">
                           <div className="space-y-2">
                             <p className="text-sm font-black uppercase tracking-[0.2em] text-gray-400">Knowledge Level</p>
-                            <p className="text-4xl font-black text-blue-700 capitalize">
+                            <p className="text-3xl sm:text-4xl font-black text-blue-700 capitalize">
                               {evaluation.knowledge_level}
                             </p>
                           </div>
                           <div className="space-y-2">
-                            <p className="text-sm font-black uppercase tracking-[0.2em] text-gray-400">Mastery Score</p>
-                            <p className="text-4xl font-black text-blue-700">
-                              {evaluation.knowledge_percentage?.toFixed(1)}%
+                            <p className="text-sm font-black uppercase tracking-[0.2em] text-gray-400">Weighted Score</p>
+                            <p className="text-3xl sm:text-4xl font-black text-blue-700">
+                              {(evaluation.weighted_score_percentage ?? evaluation.knowledge_percentage)?.toFixed(1)}%
                             </p>
                           </div>
                         </div>
+
+                        {evaluation.diagnosis_confidence && (
+                          <div
+                            className={`rounded-2xl px-4 py-3 text-sm font-medium border ${
+                              evaluation.diagnosis_confidence === 'low'
+                                ? 'bg-amber-50 border-amber-200 text-amber-800'
+                                : evaluation.diagnosis_confidence === 'high'
+                                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                                  : 'bg-blue-50 border-blue-200 text-blue-800'
+                            }`}
+                          >
+                            <span className="font-bold uppercase tracking-wide text-xs mr-2">
+                              Confidence: {evaluation.diagnosis_confidence}
+                            </span>
+                            {evaluation.diagnosis_confidence === 'low'
+                              ? 'Several uncertain or inconsistent answers were detected, so we placed you conservatively.'
+                              : evaluation.contradiction_detected
+                                ? 'Some mixed results appeared across difficulty tiers; foundational modules are included.'
+                                : 'Heuristic placement based on difficulty-weighted accuracy.'}
+                          </div>
+                        )}
 
                         <div className="space-y-8 pt-6 border-t border-gray-100">
                           {evaluation.weak_topics && evaluation.weak_topics.length > 0 && (

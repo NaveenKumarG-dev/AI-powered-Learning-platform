@@ -1,5 +1,6 @@
 import { useAppDispatch, useAppSelector } from '../store';
 import { login, register, logout, clearError, fetchUserProfile, updateUserProfile, updateLearningProfile } from '../store/slices/authSlice';
+import { clearSyllabus } from '../store/slices/syllabusSlice';
 import type { LoginCredentials, RegisterData, User, LearningProfile } from '../types/api';
 
 export const useAuth = () => {
@@ -18,6 +19,7 @@ export const useAuth = () => {
 
   const handleLogout = async () => {
     await dispatch(logout());
+    dispatch(clearSyllabus());
   };
 
   const refreshProfile = async () => {

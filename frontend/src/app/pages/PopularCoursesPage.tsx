@@ -468,8 +468,8 @@ export default function PopularCoursesPage() {
           </div>
 
           {/* Filters */}
-          <div className="mb-6 flex gap-4">
-            <div className="flex-1 relative">
+          <div className="mb-6 flex flex-col sm:flex-row gap-3 sm:gap-4">
+            <div className="flex-1 relative min-w-0">
               <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
               <Input
                 type="text"
@@ -481,7 +481,7 @@ export default function PopularCoursesPage() {
             </div>
 
             <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-              <SelectTrigger className="w-[240px]">
+              <SelectTrigger className="w-full sm:w-[240px]">
                 <Filter className="w-4 h-4 mr-2" />
                 <SelectValue placeholder="All Categories" />
               </SelectTrigger>
@@ -617,17 +617,19 @@ export default function PopularCoursesPage() {
                                   {course.description}
                                 </CardDescription>
 
-                                <div className="flex items-center gap-4 text-sm text-neutral-600">
+                                <div className="flex flex-wrap items-center gap-4 text-sm text-neutral-600">
                                   <div className="flex items-center gap-1">
                                     <Clock className="w-4 h-4" />
                                     <span>{course.estimated_duration} min</span>
                                   </div>
-                                  {course.modules_count !== undefined && (
-                                    <div className="flex items-center gap-1">
-                                      <BookOpen className="w-4 h-4" />
-                                      <span>{course.modules_count} modules</span>
-                                    </div>
-                                  )}
+                                  <div className="flex items-center gap-1">
+                                    <BookOpen className="w-4 h-4" />
+                                    <span>
+                                      {course.modules_count && course.modules_count > 0
+                                        ? `${course.modules_count} ${course.modules_count === 1 ? 'module' : 'modules'}`
+                                        : 'Personalized syllabus'}
+                                    </span>
+                                  </div>
                                 </div>
                               </CardContent>
 

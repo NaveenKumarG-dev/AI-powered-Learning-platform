@@ -19,9 +19,8 @@ import {
 } from 'lucide-react';
 import { useAppDispatch, useAppSelector } from '../../store';
 import {
+  fetchCachedTopicContent,
   generateTopicContent,
-  toggleTopicCompletion,
-  saveLessonCompletion,
   fetchResources,
   selectResources,
   selectActiveResourceView,
@@ -29,8 +28,10 @@ import {
   createNote,
   selectTopicContentError,
   selectDynamicScript,
+  selectRemediationContent,
+  selectTopicMeta,
 } from '../../store/slices/syllabusSlice';
-import { codingAPI, getMediaUrl } from '../../services/api';
+import { codingAPI, progressAPI, getMediaUrl } from '../../services/api';
 import { MarkdownRenderer } from '../../components/MarkdownRenderer';
 import { Button } from '../components/ui/button';
 import {
@@ -85,6 +86,47 @@ export default function TopicPage() {
   const dynamicScript = useAppSelector((state) =>
     selectDynamicScript(state, mIdx, tIdx)
   );
+  const remediationNotes = useAppSelector((state) =>
+    selectRemediationContent(state, mIdx, tIdx)
+  );
+  const topicMeta = useAppSelector((state) =>
+    selectTopicMeta(state, mIdx, tIdx)
+  );
+  const isCacheHydrating = useAppSelector(
+    (state) => !!state.syllabus.cacheHydrating[topicKey]
+  );
+
+  // PQA-15: Read-only hydration of cached lesson content, persisted remediation notes, and mastery state (0 LLM calls).
+  useEffect(() => {
+    if (!eId || !currentModule || !currentTopic || content || isLoading) return;
+    const moduleOrder = currentModule.order ?? (mIdx + 1);
+    dispatch(
+      fetchCachedTopicContent({
+        enrollmentId: eId,
+        moduleId: moduleOrder,
+        topicName: currentTopic.topic_name,
+        moduleIndex: mIdx,
+        topicIndex: tIdx,
+      })
+    );
+  }, [eId, currentModule, currentTopic, content, isLoading, mIdx, tIdx, dispatch]);
+
+  // PQA-10: Active study heartbeat every 30s when page is visible (bounded server-side to <=300s/call).
+  useEffect(() => {
+    if (!eId || !content?.lessonId) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        progressAPI
+          .sendStudyHeartbeat({
+            enrollment_id: eId,
+            lesson_id: content.lessonId,
+            seconds_delta: 30,
+          })
+          .catch(() => undefined);
+      }
+    }, 30000);
+    return () => window.clearInterval(timer);
+  }, [eId, content?.lessonId]);
 
   // Fetch resources when content is loaded
   useEffect(() => {
@@ -514,7 +556,7 @@ export default function TopicPage() {
     dispatch(
       generateTopicContent({
         enrollmentId: eId,
-        moduleId: mIdx + 1,
+        moduleId: currentModule.order ?? (mIdx + 1),
         topicName: currentTopic.topic_name,
         moduleIndex: mIdx,
         topicIndex: tIdx,
@@ -524,27 +566,10 @@ export default function TopicPage() {
 
   // Content and dynamic script generation are strictly user-triggered (no automatic AI calls on page load).
 
-  // ─── Toggle completion ─────────────────────────────────────────────────────
+  // ─── Mastery Quiz trigger (never toggles completion directly!) ───────────
 
   const handleToggleCompletion = () => {
-    if (isComplete) {
-      // If already complete, allow toggling off
-      dispatch(toggleTopicCompletion({ moduleIndex: mIdx, topicIndex: tIdx }));
-      
-      // Also save to backend if we have the lesson ID
-      if (content?.lessonId) {
-        dispatch(saveLessonCompletion({
-          enrollmentId: eId!,
-          lessonId: content.lessonId,
-          isCompleted: false,
-          moduleIndex: mIdx,
-          topicIndex: tIdx,
-        }));
-      }
-    } else {
-      // If not complete, open quiz overlay for knowledge check
-      setQuizOverlayOpen(true);
-    }
+    setQuizOverlayOpen(true);
   };
 
   const handleQuizComplete = () => {
@@ -570,12 +595,12 @@ export default function TopicPage() {
       codingAPI.stopInteractiveSampleCode({ session_id: sessionId }).catch(() => undefined);
     });
 
-    // Default to dynamic script view for each topic.
+    // Default to reading view (null) so hydrated cached lessons appear immediately without hiding behind empty dynamic scripts.
     dispatch(
       setActiveResourceView({
         moduleIndex: mIdx,
         topicIndex: tIdx,
-        view: { type: 'dynamic-script' },
+        view: null,
       })
     );
     setNoteTitle('');
@@ -647,8 +672,29 @@ export default function TopicPage() {
       </div>
 
       {/* Topic Header */}
-      <div className="mb-6 rounded-2xl border border-black/10 bg-white px-6 py-5">
-        <h1 className="text-3xl font-semibold text-neutral-900 mb-1">
+      <div className="mb-6 rounded-2xl border border-black/10 bg-white px-4 sm:px-6 py-4 sm:py-5">
+        <div className="flex flex-wrap items-center gap-2 mb-2">
+          {isComplete ? (
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              Mastered{topicMeta?.bestQuizScore != null ? ` (${Math.round(topicMeta.bestQuizScore)}%)` : ''}
+            </span>
+          ) : topicMeta?.status === 'needs_review' ? (
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+              <AlertCircle className="w-3.5 h-3.5" />
+              Needs Review{topicMeta.bestQuizScore != null ? ` (Best: ${Math.round(topicMeta.bestQuizScore)}%)` : ''}
+            </span>
+          ) : topicMeta?.status === 'skipped' ? (
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-neutral-100 text-neutral-700 border border-neutral-300">
+              Skipped (Not Mastered)
+            </span>
+          ) : content ? (
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">
+              Viewed
+            </span>
+          ) : null}
+        </div>
+        <h1 className="text-2xl sm:text-3xl font-semibold text-neutral-900 mb-1">
           {currentTopic.topic_name}
         </h1>
         <p className="text-neutral-600 leading-relaxed">{currentTopic.short_description || currentTopic.description}</p>
@@ -656,15 +702,15 @@ export default function TopicPage() {
 
       {/* Content Area — switches between text, video, audio, notes based on activeView */}
       <div className="surface-card min-h-[400px] overflow-hidden">
-        {isLoading ? (
+        {isLoading || (isCacheHydrating && !content) ? (
           /* Loading state */
           <div className="flex flex-col items-center justify-center py-20">
             <Loader2 className="w-8 h-8 animate-spin text-neutral-700 mb-4" />
             <p className="text-neutral-500 text-sm">
-              Generating personalized content...
+              {isLoading ? 'Generating personalized content...' : 'Loading saved lesson...'}
             </p>
             <p className="text-gray-400 text-xs mt-1">
-              This may take a moment
+              {isLoading ? 'This may take a moment' : 'Checking your course cache'}
             </p>
           </div>
         ) : error ? (
@@ -1195,9 +1241,33 @@ export default function TopicPage() {
                 <MarkdownRenderer content={activeResource.content_text || ''} />
               </div>
             ) : (
-              /* ── Default: text reading view ────────────────────────── */
-              <div className="p-8">
+              /* ── Default: text reading view + persisted remediation notes ── */
+              <div className="p-4 sm:p-8 space-y-6">
                 <MarkdownRenderer content={content.content} />
+
+                {remediationNotes.length > 0 && (
+                  <div className="pt-6 border-t border-neutral-200 space-y-3">
+                    <h2 className="text-base font-semibold text-amber-900 flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-amber-600" />
+                      Targeted Review Notes ({remediationNotes.length})
+                    </h2>
+                    <div className="space-y-2">
+                      {remediationNotes.map((note, idx) => (
+                        <details
+                          key={`${note.sub_topic}-${idx}`}
+                          className="rounded-xl border border-amber-200 bg-amber-50/60 p-4"
+                        >
+                          <summary className="cursor-pointer font-medium text-sm text-amber-950">
+                            {note.sub_topic}
+                          </summary>
+                          <div className="mt-3 pt-3 border-t border-amber-200/70">
+                            <MarkdownRenderer content={note.content} className="text-sm" />
+                          </div>
+                        </details>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </>
@@ -1226,38 +1296,43 @@ export default function TopicPage() {
       <div className="mt-6">
         <Separator className="mb-6" />
 
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           {/* Previous */}
           <div>
             {prev ? (
               <Button
                 variant="outline"
                 onClick={() => navigateToTopic(prev)}
-                className="gap-2"
+                className="gap-2 w-full sm:w-auto"
               >
                 <ChevronLeft className="w-4 h-4" />
                 Previous Topic
               </Button>
             ) : (
-              <div /> // spacer
+              <div className="hidden sm:block" />
             )}
           </div>
 
-          {/* Mark Complete */}
+          {/* Mark Complete / Quiz */}
           {content && (
             <Button
               variant={isComplete ? 'outline' : 'default'}
               onClick={handleToggleCompletion}
               className={cn(
-                'gap-2',
+                'gap-2 w-full sm:w-auto',
                 isComplete &&
-                'border-neutral-300 text-neutral-800 hover:bg-neutral-100'
+                  'border-emerald-300 text-emerald-800 hover:bg-emerald-50'
               )}
             >
               {isComplete ? (
                 <>
                   <CheckCircle2 className="w-4 h-4" />
-                  Completed
+                  Mastered — Retake Quiz
+                </>
+              ) : topicMeta?.status === 'needs_review' ? (
+                <>
+                  <ClipboardCheck className="w-4 h-4" />
+                  Retry Quiz{topicMeta.bestQuizScore != null ? ` (Best: ${Math.round(topicMeta.bestQuizScore)}%)` : ''}
                 </>
               ) : (
                 <>
@@ -1271,24 +1346,24 @@ export default function TopicPage() {
           {/* Next */}
           <div>
             {next ? (
-              <Button onClick={() => navigateToTopic(next)} className="gap-2">
+              <Button onClick={() => navigateToTopic(next)} className="gap-2 w-full sm:w-auto">
                 Next Topic
                 <ChevronRight className="w-4 h-4" />
               </Button>
             ) : nextModuleLocked ? (
-              <div className="flex flex-col items-end gap-1">
-                <Button disabled className="gap-2 opacity-60 cursor-not-allowed">
+              <div className="flex flex-col sm:items-end gap-1">
+                <Button disabled className="gap-2 opacity-60 cursor-not-allowed w-full sm:w-auto">
                   <Lock className="w-4 h-4" />
                   Next Module Locked
                 </Button>
-                <p className="text-xs text-gray-400">
-                  Complete all topics to unlock
+                <p className="text-xs text-gray-500">
+                  Master all topics (80%+) to unlock
                 </p>
               </div>
             ) : (
               <Button
                 onClick={() => navigate(`/course/${enrollmentId}`)}
-                className="gap-2"
+                className="gap-2 w-full sm:w-auto"
               >
                 Back to Overview
                 <ChevronRight className="w-4 h-4" />

@@ -305,9 +305,9 @@ export default function AdminDashboardPage() {
   const s = stats!;
 
   return (
-    <div style={styles.shell}>
+    <div className="admin-shell">
       {/* ── Sidebar ── */}
-      <aside style={styles.sidebar}>
+      <aside className="admin-sidebar">
         <div style={styles.sidebarLogo}>
           <div style={styles.logoIcon}><Shield size={20} color="#fff" /></div>
           <div>
@@ -316,7 +316,7 @@ export default function AdminDashboardPage() {
           </div>
         </div>
 
-        <nav style={styles.sidebarNav}>
+        <nav className="admin-sidebar-nav">
           <div style={styles.navLabel}>Activity Filter</div>
           {ACTIVITY_TYPES.map(act => {
             const Icon = act.icon;
@@ -347,7 +347,7 @@ export default function AdminDashboardPage() {
       </aside>
 
       {/* ── Main ── */}
-      <main style={styles.main}>
+      <main className="admin-main">
         {/* Header */}
         <div style={styles.header}>
           <div>
@@ -361,7 +361,7 @@ export default function AdminDashboardPage() {
               )}
             </p>
           </div>
-          <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
             {/* Date range */}
             <input
               type="date"
@@ -423,7 +423,7 @@ export default function AdminDashboardPage() {
         </div>
 
         {/* ── Charts Row ── */}
-        <div style={styles.chartsRow}>
+        <div className="admin-charts-row">
           {/* Donut */}
           <div style={styles.card}>
             <h2 style={styles.cardTitle}>Token Distribution by Activity</h2>
@@ -488,7 +488,7 @@ export default function AdminDashboardPage() {
           </div>
 
           <div style={{ overflowX: 'auto' }}>
-            <table style={styles.table}>
+            <table style={{ ...styles.table, minWidth: 640 }}>
               <thead>
                 <tr style={{ background: '#f8fafc' }}>
                   <th style={styles.th}>User</th>

@@ -1,5 +1,9 @@
 import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import remarkMath from 'remark-math';
+import rehypeKatex from 'rehype-katex';
 import rehypeHighlight from 'rehype-highlight';
+import 'katex/dist/katex.min.css';
 import { cn } from '../app/components/ui/utils';
 
 interface MarkdownRendererProps {
@@ -8,11 +12,19 @@ interface MarkdownRendererProps {
   className?: string;
 }
 
+/**
+ * Safe Markdown + GFM tables + KaTeX math + syntax-highlighted code renderer.
+ * Intentionally omits rehype-raw so arbitrary untrusted HTML is never executed.
+ */
 export function MarkdownRenderer({ content, compact = false, className }: MarkdownRendererProps) {
   return (
-    <div className={cn('prose prose-gray max-w-none markdown-content', compact && 'prose-sm', className)}>
+    <div className={cn('prose prose-gray max-w-none markdown-content break-words', compact && 'prose-sm', className)}>
       <ReactMarkdown
-        rehypePlugins={[[rehypeHighlight, { detect: true, ignoreMissing: true }]]}
+        remarkPlugins={[remarkGfm, remarkMath]}
+        rehypePlugins={[
+          [rehypeKatex, { throwOnError: false, strict: false }],
+          [rehypeHighlight, { detect: true, ignoreMissing: true }],
+        ]}
         components={{
           h1: ({ ...props }) => (
             <h1 className={cn('font-bold text-neutral-900', compact ? 'text-sm mt-3 mb-1' : 'text-2xl mt-8 mb-4')} {...props} />

@@ -37,12 +37,12 @@ import {
 } from '../components/ui/dialog';
 
 interface CourseCurriculum {
-  id: string | number;
-  user_identifier: string; // Anonymized like "Student #1"
-  enrolled_at: string;
+  id?: string | number;
+  user_identifier: string; // Anonymized like "Learner #1"
+  enrolled_at?: string;
   knowledge_level: string;
   study_method: string;
-  difficulty: string;
+  difficulty?: string;
   syllabus: {
     course_name: string;
     difficulty_level: string;
@@ -65,10 +65,11 @@ const DIFFICULTY_COLORS: Record<string, string> = {
 };
 
 const KNOWLEDGE_COLORS: Record<string, string> = {
-  None: 'bg-gray-100 text-gray-700',
-  Basic: 'bg-neutral-200 text-neutral-800',
-  Intermediate: 'bg-purple-100 text-purple-700',
-  Advanced: 'bg-pink-100 text-pink-700',
+  none: 'bg-gray-100 text-gray-700',
+  basic: 'bg-neutral-200 text-neutral-800',
+  beginner: 'bg-neutral-200 text-neutral-800',
+  intermediate: 'bg-purple-100 text-purple-700',
+  advanced: 'bg-pink-100 text-pink-700',
 };
 
 export default function CourseDetailsPage() {
@@ -145,13 +146,19 @@ export default function CourseDetailsPage() {
     navigate(`/course/${enrollmentId}`);
   };
 
-  const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleDateString('en-US', {
+  const formatDate = (dateString?: string): string | null => {
+    if (!dateString) return null;
+    const parsed = new Date(dateString);
+    if (Number.isNaN(parsed.getTime())) return null;
+    return parsed.toLocaleDateString('en-US', {
       year: 'numeric',
       month: 'short',
       day: 'numeric',
     });
   };
+
+  const pluralize = (count: number, singular: string, plural?: string) =>
+    `${count} ${count === 1 ? singular : (plural || `${singular}s`)}`;
 
   const formatHours = (minutes: number) => {
     const hours = Math.floor(minutes / 60);
@@ -201,19 +208,19 @@ export default function CourseDetailsPage() {
     <div className="app-shell">
       <Sidebar />
 
-      <main className="app-main p-8">
+      <main className="app-main p-4 sm:p-8">
         {/* Course Header */}
         <Card className="mb-8">
           <CardHeader>
-            <div className="flex items-start justify-between">
-              <div className="flex-1">
-                <div className="flex items-center gap-3 mb-3">
+            <div className="flex flex-col sm:flex-row items-start justify-between gap-4">
+              <div className="flex-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-2 mb-3">
                   <Badge className={DIFFICULTY_COLORS[course.difficulty_level]}>
                     {course.difficulty_level}
                   </Badge>
                   <Badge variant="outline">{course.category}</Badge>
                 </div>
-                <CardTitle className="text-3xl mb-2">{course.title}</CardTitle>
+                <CardTitle className="text-2xl sm:text-3xl mb-2">{course.title}</CardTitle>
                 <CardDescription className="text-base">
                   {course.description}
                 </CardDescription>
@@ -222,24 +229,24 @@ export default function CourseDetailsPage() {
                 <img
                   src={course.thumbnail}
                   alt={course.title}
-                  className="w-32 h-32 object-cover rounded-lg ml-6"
+                  className="w-full sm:w-32 h-40 sm:h-32 object-cover rounded-lg shrink-0"
                 />
               )}
             </div>
 
-            <div className="flex items-center gap-6 mt-4 text-sm text-neutral-600">
+            <div className="flex flex-wrap items-center gap-4 sm:gap-6 mt-4 text-sm text-neutral-600">
               <div className="flex items-center gap-2">
                 <Clock className="w-4 h-4" />
-                <span>{course.estimated_duration} minutes</span>
+                <span>{pluralize(course.estimated_duration, 'minute')}</span>
               </div>
               <div className="flex items-center gap-2">
                 <Users className="w-4 h-4" />
                 <span>{curricula.length} enrolled</span>
               </div>
-              {course.modules_count && (
+              {course.modules_count !== undefined && course.modules_count > 0 && (
                 <div className="flex items-center gap-2">
                   <BookOpen className="w-4 h-4" />
-                  <span>{course.modules_count} modules</span>
+                  <span>{pluralize(course.modules_count, 'module')}</span>
                 </div>
               )}
             </div>
@@ -262,7 +269,7 @@ export default function CourseDetailsPage() {
             Personalized Learning Paths
           </h2>
           <p className="text-neutral-600">
-            Explore how other students structured their learning journey. You can adopt any curriculum that fits your goals.
+            Preview anonymized examples of how learners structured this course. Start your own diagnostic assessment to generate a syllabus tailored to your level.
           </p>
         </div>
 
@@ -280,18 +287,20 @@ export default function CourseDetailsPage() {
           </Card>
         ) : (
           <div className="space-y-4">
-            {curricula.map((curriculum) => {
-              const isExpanded = expandedCurricula.has(curriculum.id);
+            {curricula.map((curriculum, idx) => {
+              const curriculumKey = curriculum.id ?? `${curriculum.user_identifier}-${idx}`;
+              const isExpanded = expandedCurricula.has(curriculumKey);
+              const enrolledDate = formatDate(curriculum.enrolled_at);
 
               return (
-                <Card key={curriculum.id} className="overflow-hidden">
+                <Card key={curriculumKey} className="overflow-hidden">
                   <CardHeader
                     className="cursor-pointer hover:bg-neutral-50 transition-colors"
-                    onClick={() => toggleCurriculum(curriculum.id)}
+                    onClick={() => toggleCurriculum(curriculumKey)}
                   >
-                    <div className="flex items-start justify-between">
-                      <div className="flex-1">
-                        <div className="flex items-center gap-3 mb-2">
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                      <div className="flex-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 mb-2">
                           <CardTitle className="text-xl flex items-center gap-2">
                             {isExpanded ? (
                               <ChevronDown className="w-5 h-5 text-neutral-500" />
@@ -300,19 +309,21 @@ export default function CourseDetailsPage() {
                             )}
                             {curriculum.user_identifier}
                           </CardTitle>
-                          <Badge className={KNOWLEDGE_COLORS[curriculum.knowledge_level]}>
+                          <Badge className={`capitalize ${KNOWLEDGE_COLORS[curriculum.knowledge_level?.toLowerCase()] || 'bg-gray-100 text-gray-700'}`}>
                             {curriculum.knowledge_level} Level
                           </Badge>
                         </div>
 
-                        <div className="flex items-center gap-6 text-sm text-neutral-600">
-                          <div className="flex items-center gap-2">
-                            <Calendar className="w-4 h-4" />
-                            <span>Enrolled {formatDate(curriculum.enrolled_at)}</span>
-                          </div>
+                        <div className="flex flex-wrap items-center gap-4 sm:gap-6 text-sm text-neutral-600">
+                          {enrolledDate && (
+                            <div className="flex items-center gap-2">
+                              <Calendar className="w-4 h-4" />
+                              <span>Enrolled {enrolledDate}</span>
+                            </div>
+                          )}
                           <div className="flex items-center gap-2">
                             <BookOpen className="w-4 h-4" />
-                            <span>{curriculum.syllabus.modules.length} modules</span>
+                            <span>{pluralize(curriculum.syllabus.modules.length, 'module')}</span>
                           </div>
                           <div className="flex items-center gap-2">
                             <Clock className="w-4 h-4" />
@@ -325,17 +336,29 @@ export default function CourseDetailsPage() {
                         </div>
                       </div>
 
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleUseCurriculum(curriculum);
-                        }}
-                      >
-                        <Copy className="w-4 h-4 mr-2" />
-                        Use This Path
-                      </Button>
+                      <div className="flex flex-wrap gap-2 shrink-0">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleCurriculum(curriculumKey);
+                          }}
+                        >
+                          {isExpanded ? 'Hide Preview' : 'Preview Path'}
+                        </Button>
+                        <Button
+                          size="sm"
+                          className="bg-neutral-900 hover:bg-neutral-800 text-white"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleUseCurriculum(curriculum);
+                          }}
+                        >
+                          <Copy className="w-4 h-4 mr-2" />
+                          Start My Diagnostic
+                        </Button>
+                      </div>
                     </div>
                   </CardHeader>
 
@@ -343,7 +366,7 @@ export default function CourseDetailsPage() {
                     <CardContent className="border-t bg-neutral-50">
                       <div className="space-y-4 mt-4">
                         {curriculum.syllabus.modules.map((module, moduleIndex) => {
-                          const moduleKey = `${curriculum.id}-${moduleIndex}`;
+                          const moduleKey = `${curriculumKey}-${moduleIndex}`;
                           const isModuleExpanded = expandedModules.has(moduleKey);
                           const totalMinutes = module.topics.reduce(
                             (sum, topic) => sum + topic.estimated_duration_minutes,
@@ -421,11 +444,11 @@ export default function CourseDetailsPage() {
       <Dialog open={showCopyDialog} onOpenChange={setShowCopyDialog}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Use This Learning Path?</DialogTitle>
+            <DialogTitle>Start Your Personalized Diagnostic</DialogTitle>
             <DialogDescription>
-              You're about to use {curriculumToCopy?.user_identifier}'s personalized curriculum.
-              This will structure your learning based on their {curriculumToCopy?.knowledge_level} level
-              approach with {curriculumToCopy?.syllabus.modules.length} modules.
+              You previewed {curriculumToCopy?.user_identifier}'s {curriculumToCopy?.knowledge_level} path
+              ({pluralize(curriculumToCopy?.syllabus.modules.length || 0, 'module')}). Starting now will
+              run a diagnostic assessment tailored specifically to you.
             </DialogDescription>
           </DialogHeader>
           <div className="py-4">

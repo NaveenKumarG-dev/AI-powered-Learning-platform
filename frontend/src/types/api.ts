@@ -85,7 +85,7 @@ export interface Resource {
   id: number;
   lesson: number;
   title: string;
-  resource_type: 'video' | 'pdf' | 'mindmap' | 'notes' | 'audio' | 'image' | 'reel' | 'video_script' | 'ppt' | 'code_exercise';
+  resource_type: 'video' | 'pdf' | 'mindmap' | 'notes' | 'remediation' | 'audio' | 'image' | 'reel' | 'video_script' | 'ppt' | 'code_exercise';
   file?: string | null;
   file_url?: string | null;
   content_text?: string;
@@ -133,6 +133,9 @@ export interface QuizAttempt {
   lesson?: number | null;
   attempt_type: 'diagnostic' | 'topic_quiz' | 'final_quiz';
   score_percent: number;
+  passed?: boolean;
+  pass_threshold?: number;
+  diagnosis_confidence?: string;
   total_questions: number;
   correct_answers: number;
   time_taken_seconds?: number | null;
@@ -155,11 +158,33 @@ export interface ModuleProgress {
   id: number;
   enrollment: number;
   module: Module;
-  status: 'locked' | 'in_progress' | 'completed';
+  status: 'locked' | 'in_progress' | 'needs_review' | 'completed';
   progress_percent: number;
+  best_score_percent?: number | null;
+  mastered_topics_count?: number;
   started_at?: string | null;
   completed_at?: string | null;
   time_spent_minutes: number;
+}
+
+export type LessonProgressStatus =
+  | 'not_started'
+  | 'viewed'
+  | 'quiz_attempted'
+  | 'needs_review'
+  | 'passed'
+  | 'skipped'
+  | 'completed';
+
+export type LessonMasteryState = 'not_started' | 'attempted' | 'familiar' | 'mastered';
+
+export interface LessonProgressMeta {
+  status: LessonProgressStatus;
+  mastery_state: LessonMasteryState;
+  is_completed: boolean;
+  best_quiz_score?: number | null;
+  attempts_count?: number;
+  skip_acknowledged?: boolean;
 }
 
 export interface LearningRoadmap {
@@ -208,6 +233,8 @@ export interface DashboardData {
     study_time_hours: number;
     streak_days: number;
     achievements_earned: number;
+    mastered_lessons_count?: number;
+    passed_quizzes_count?: number;
   };
   recent_activities: ActivityLog[];
   active_enrollments: Enrollment[];
@@ -296,6 +323,8 @@ export interface CodingProblem {
   hints: string[];
   is_generated: boolean;
   is_verified?: boolean;
+  verification_status?: 'draft' | 'unverified' | 'verified' | 'invalid';
+  verification_notes?: string;
   generation_provider?: string;
   generation_model: string;
   created_at: string;

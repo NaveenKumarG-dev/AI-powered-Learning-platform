@@ -67,8 +67,7 @@ export function CourseOutlineSidebar({
 
   /**
    * Module 0 is always unlocked.
-   * Module N requires all topics in module N-1 to be completed.
-   * Users can complete topics even with scores below 80% by clicking "Continue Anyway"
+   * Module N requires all topics in module N-1 to be mastered (`topicCompletion === true`).
    */
   const isModuleUnlocked = useCallback(
     (mIdx: number) => {
@@ -190,11 +189,11 @@ export function CourseOutlineSidebar({
                       </Badge>
                       {unlocked ? (
                         <span className="text-[10px] text-gray-400">
-                          {completedCount}/{mod.topics.length} topics
+                          {completedCount}/{mod.topics.length} {mod.topics.length === 1 ? 'topic' : 'topics'}
                         </span>
                       ) : (
                         <span className="text-[10px] text-gray-400">
-                          Locked — complete all topics in previous module
+                          Locked — master previous module (80%+)
                         </span>
                       )}
                     </div>
@@ -247,7 +246,7 @@ export function CourseOutlineSidebar({
                             </p>
                             <p className="text-[11px] text-gray-400 mt-0.5 flex items-center gap-1">
                               <Clock className="w-3 h-3" />
-                              ~5 min
+                              ~{topic.estimated_duration_minutes || 15} min
                             </p>
                           </div>
                         </Link>

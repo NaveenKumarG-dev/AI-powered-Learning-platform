@@ -40,7 +40,7 @@ export default function ModulesPage() {
   const loading = courseLoading || progressLoading;
 
   // Determine module status from progress data
-  const getModuleStatus = (moduleId: string | number): 'completed' | 'locked' | 'in_progress' | 'not_started' => {
+  const getModuleStatus = (moduleId: string | number): 'completed' | 'locked' | 'in_progress' | 'needs_review' | 'not_started' => {
     const progress = moduleProgress.find(
       (p) => String(p.module?.id) === String(moduleId) || String((p as any).module) === String(moduleId)
     );
@@ -171,17 +171,21 @@ export default function ModulesPage() {
                           }
                         }}
                       >
-                        <div className="flex items-center gap-6">
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-6">
                           {/* Module Number & Status Icon */}
                           <div className="flex-shrink-0">
                             <div className={`w-16 h-16 rounded-xl flex items-center justify-center ${status === 'completed'
                               ? 'bg-green-100'
-                              : status === 'in_progress'
-                                ? 'bg-neutral-200'
-                                : 'bg-gray-100'
+                              : status === 'needs_review'
+                                ? 'bg-amber-100'
+                                : status === 'in_progress'
+                                  ? 'bg-neutral-200'
+                                  : 'bg-gray-100'
                               }`}>
                               {status === 'completed' ? (
                                 <CheckCircle2 className="w-8 h-8 text-green-600" />
+                              ) : status === 'needs_review' ? (
+                                <AlertCircle className="w-8 h-8 text-amber-600" />
                               ) : status === 'in_progress' ? (
                                 <Play className="w-8 h-8 text-neutral-700" />
                               ) : (
@@ -191,16 +195,18 @@ export default function ModulesPage() {
                           </div>
 
                           {/* Module Info */}
-                          <div className="flex-1">
-                            <div className="flex items-center gap-3 mb-2">
+                          <div className="flex-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-3 mb-2">
                               <span className="text-sm font-medium text-neutral-500">Module {module.order || index + 1}</span>
                               <span className={`px-3 py-1 rounded-lg text-xs font-medium ${status === 'completed'
                                 ? 'bg-green-100 text-green-700'
-                                : status === 'in_progress'
-                                  ? 'bg-neutral-200 text-neutral-800'
-                                  : 'bg-gray-100 text-neutral-600'
+                                : status === 'needs_review'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : status === 'in_progress'
+                                    ? 'bg-neutral-200 text-neutral-800'
+                                    : 'bg-gray-100 text-neutral-600'
                                 }`}>
-                                {status === 'completed' ? 'Completed' : status === 'in_progress' ? 'In Progress' : isLocked ? 'Locked' : 'Not Started'}
+                                {status === 'completed' ? 'Mastered' : status === 'needs_review' ? 'Needs Review' : status === 'in_progress' ? 'In Progress' : isLocked ? 'Locked' : 'Not Started'}
                               </span>
                             </div>
                             <h3 className="text-xl font-semibold text-neutral-900 mb-2">{module.title}</h3>

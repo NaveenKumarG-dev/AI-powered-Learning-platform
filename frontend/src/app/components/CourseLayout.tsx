@@ -4,7 +4,7 @@ import { useAppDispatch, useAppSelector } from '../../store';
 import { fetchSyllabus, fetchLessonProgress, fetchQuizAttempts } from '../../store/slices/syllabusSlice';
 import { CourseOutlineSidebar } from './CourseOutlineSidebar';
 import { StudioPanel } from './StudioPanel';
-import { Loader2 } from 'lucide-react';
+import { Loader2, Menu, PanelRightOpen, X } from 'lucide-react';
 
 export function CourseLayout() {
   const dispatch = useAppDispatch();
@@ -20,7 +20,20 @@ export function CourseLayout() {
 
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [rightCollapsed, setRightCollapsed] = useState(false);
+  const [mobilePanel, setMobilePanel] = useState<'none' | 'outline' | 'studio'>('none');
   const isCodingAssessmentPage = location.pathname.includes('/coding/');
+
+  useEffect(() => {
+    setMobilePanel('none');
+  }, [location.pathname]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobilePanel('none');
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   useEffect(() => {
     if (eId && isAuthenticated && (!syllabus || String(storedEId) !== String(eId))) {
@@ -70,25 +83,85 @@ export function CourseLayout() {
   }
 
   return (
-    <div className="h-screen bg-[#f4f1eb] p-3 lg:p-4">
-      <div className="h-full flex overflow-hidden rounded-2xl border border-black/10 bg-[#faf8f4] shadow-sm">
-        {/* Left: Course Outline Sidebar */}
-        <CourseOutlineSidebar
-          collapsed={leftCollapsed}
-          onToggle={() => setLeftCollapsed(!leftCollapsed)}
-        />
+    <div className="min-h-screen lg:h-screen bg-[#f4f1eb] lg:p-4 flex flex-col">
+      {/* Mobile / Tablet workspace bar */}
+      <div className="lg:hidden sticky top-0 z-30 flex items-center justify-between gap-2 px-3 py-2.5 bg-[#fcfbf9] border-b border-black/10">
+        <button
+          type="button"
+          onClick={() => setMobilePanel((p) => (p === 'outline' ? 'none' : 'outline'))}
+          aria-label="Toggle course outline"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-black/10 bg-white text-xs font-medium text-neutral-800"
+        >
+          <Menu className="w-4 h-4" />
+          Outline
+        </button>
+        <span className="text-xs font-semibold text-neutral-700 truncate">LearnPath Workspace</span>
+        {!isCodingAssessmentPage ? (
+          <button
+            type="button"
+            onClick={() => setMobilePanel((p) => (p === 'studio' ? 'none' : 'studio'))}
+            aria-label="Toggle studio panel"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-black/10 bg-white text-xs font-medium text-neutral-800"
+          >
+            <PanelRightOpen className="w-4 h-4" />
+            Studio
+          </button>
+        ) : (
+          <div className="w-16" />
+        )}
+      </div>
+
+      {/* Mobile overlay drawers */}
+      {mobilePanel !== 'none' && (
+        <div
+          className="lg:hidden fixed inset-0 z-50 bg-black/40 flex"
+          onClick={() => setMobilePanel('none')}
+        >
+          <div
+            className={`relative h-full max-w-[90vw] bg-[#fcfbf9] shadow-2xl overflow-y-auto ${
+              mobilePanel === 'studio' ? 'ml-auto' : 'mr-auto'
+            }`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setMobilePanel('none')}
+              aria-label="Close panel"
+              className="absolute top-3 right-3 z-10 p-1.5 rounded-lg bg-white/90 border border-black/10 text-neutral-700"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            {mobilePanel === 'outline' ? (
+              <CourseOutlineSidebar collapsed={false} onToggle={() => setMobilePanel('none')} />
+            ) : (
+              <StudioPanel collapsed={false} onToggle={() => setMobilePanel('none')} />
+            )}
+          </div>
+        </div>
+      )}
+
+      <div className="flex-1 min-h-0 flex overflow-hidden lg:rounded-2xl lg:border border-black/10 bg-[#faf8f4] lg:shadow-sm">
+        {/* Desktop Left: Course Outline Sidebar */}
+        <div className="hidden lg:flex">
+          <CourseOutlineSidebar
+            collapsed={leftCollapsed}
+            onToggle={() => setLeftCollapsed(!leftCollapsed)}
+          />
+        </div>
 
         {/* Center: Main Content */}
-        <main className="flex-1 overflow-y-auto border-x border-black/10">
+        <main className="flex-1 min-w-0 overflow-y-auto lg:border-x border-black/10">
           <Outlet />
         </main>
 
-        {/* Right: Studio Panel (hidden on dedicated coding assessment page) */}
+        {/* Desktop Right: Studio Panel (hidden on dedicated coding assessment page) */}
         {!isCodingAssessmentPage && (
-          <StudioPanel
-            collapsed={rightCollapsed}
-            onToggle={() => setRightCollapsed(!rightCollapsed)}
-          />
+          <div className="hidden lg:flex">
+            <StudioPanel
+              collapsed={rightCollapsed}
+              onToggle={() => setRightCollapsed(!rightCollapsed)}
+            />
+          </div>
         )}
       </div>
     </div>

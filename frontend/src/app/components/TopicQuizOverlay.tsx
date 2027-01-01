@@ -13,8 +13,7 @@ import {
   generateTopicQuiz,
   evaluateTopicQuiz,
   generateRemediationContent,
-  markTopicComplete,
-  saveLessonCompletion,
+  skipTopicAhead,
 } from '../../store/slices/syllabusSlice';
 import {
   Dialog,
@@ -73,6 +72,8 @@ export function TopicQuizOverlay({
   const [quizAnswers, setQuizAnswers] = useState<Record<number, string>>({});
   const [step, setStep] = useState<QuizStep>('loading');
   const [remediationTriggered, setRemediationTriggered] = useState(false);
+  const [hasSubmittedThisSession, setHasSubmittedThisSession] = useState(false);
+  const [skipping, setSkipping] = useState(false);
 
   // Determine step based on state
   useEffect(() => {
@@ -80,18 +81,20 @@ export function TopicQuizOverlay({
       setStep('loading');
     } else if (isQuizEvaluating) {
       setStep('evaluating');
-    } else if (quizResult) {
+    } else if (hasSubmittedThisSession && quizResult) {
       setStep('results');
     } else if (quiz) {
       setStep('quiz');
+    } else if (quizResult) {
+      setStep('results');
     } else {
       setStep('loading');
     }
-  }, [isQuizLoading, isQuizEvaluating, quizResult, quiz]);
+  }, [isQuizLoading, isQuizEvaluating, hasSubmittedThisSession, quizResult, quiz]);
 
-  // Auto-generate quiz when overlay opens
+  // Auto-generate quiz only when opening a topic with no existing quiz AND no prior result (avoids extra LLM calls!)
   useEffect(() => {
-    if (open && !quiz && !isQuizLoading && content && currentTopic) {
+    if (open && !quiz && !quizResult && !isQuizLoading && content && currentTopic) {
       dispatch(
         generateTopicQuiz({
           lessonId: content.lessonId,
@@ -101,27 +104,27 @@ export function TopicQuizOverlay({
         })
       );
     }
-  }, [open, quiz, isQuizLoading, content, currentTopic, dispatch, moduleIndex, topicIndex]);
+  }, [open, quiz, quizResult, isQuizLoading, content, currentTopic, dispatch, moduleIndex, topicIndex]);
 
   // Reset answers when quiz changes
   useEffect(() => {
     setQuizAnswers({});
     setRemediationTriggered(false);
+    setHasSubmittedThisSession(false);
   }, [topicKey]);
 
   const handleSubmitQuiz = useCallback(() => {
     if (!currentModule || !quiz) return;
     const answers = quiz.questions.map((_, i) => quizAnswers[i] || '');
     const questionIds = quiz.questions.map((q) => q.id!);
-    
-    // Use module.order if available, otherwise fallback to 1-based moduleIndex
     const moduleId = currentModule.order ?? (moduleIndex + 1);
-    
+    setHasSubmittedThisSession(true);
+
     dispatch(
       evaluateTopicQuiz({
         enrollmentId,
         moduleId,
-        lessonId: content?.lessonId,  // Include lessonId to track which topic
+        lessonId: content?.lessonId,
         questionIds,
         answers,
         moduleIndex,
@@ -129,6 +132,24 @@ export function TopicQuizOverlay({
       })
     );
   }, [dispatch, enrollmentId, currentModule, content, quiz, quizAnswers, moduleIndex, topicIndex]);
+
+  const handleRetryQuiz = useCallback(() => {
+    if (!content || !currentTopic) return;
+    setQuizAnswers({});
+    setRemediationTriggered(false);
+    setHasSubmittedThisSession(false);
+    setStep('quiz');
+    if (!quiz) {
+      dispatch(
+        generateTopicQuiz({
+          lessonId: content.lessonId,
+          topicName: currentTopic.topic_name,
+          moduleIndex,
+          topicIndex,
+        })
+      );
+    }
+  }, [content, currentTopic, quiz, dispatch, moduleIndex, topicIndex]);
 
   const handleGenerateRemediation = useCallback(() => {
     if (!content || !quizResult || !currentTopic || remediationTriggered) return;
@@ -145,27 +166,40 @@ export function TopicQuizOverlay({
     );
   }, [dispatch, enrollmentId, content, quizResult, currentTopic, moduleIndex, topicIndex, remediationTriggered]);
 
-  const handleMarkComplete = useCallback(() => {
-    // Mark as complete in local state
-    dispatch(markTopicComplete({ moduleIndex, topicIndex }));
-    
-    // Save to backend if we have the lesson ID
-    if (content?.lessonId) {
-      dispatch(saveLessonCompletion({
-        enrollmentId,
-        lessonId: content.lessonId,
-        isCompleted: true,
-        moduleIndex,
-        topicIndex,
-      }));
-    }
-    
+  const handleProceedAfterPass = useCallback(() => {
+    // Mastery completion is already recorded authoritatively by EvaluateTopicQuizView.
     onOpenChange(false);
     onComplete();
-  }, [dispatch, moduleIndex, topicIndex, enrollmentId, content, onOpenChange, onComplete]);
+  }, [onOpenChange, onComplete]);
 
-  const passed = quizResult && quizResult.scorePercent >= 80;
-  const failed = quizResult && quizResult.scorePercent < 80;
+  const handleSkipAheadNotMastered = useCallback(async () => {
+    if (!content?.lessonId) {
+      onOpenChange(false);
+      return;
+    }
+    setSkipping(true);
+    try {
+      await dispatch(
+        skipTopicAhead({
+          enrollmentId,
+          lessonId: content.lessonId,
+          moduleIndex,
+          topicIndex,
+        })
+      );
+      onOpenChange(false);
+    } finally {
+      setSkipping(false);
+    }
+  }, [dispatch, enrollmentId, content?.lessonId, moduleIndex, topicIndex, onOpenChange]);
+
+  const passThreshold = quizResult?.passThreshold ?? 80;
+  const passed =
+    !!quizResult &&
+    (typeof quizResult.passed === 'boolean'
+      ? quizResult.passed
+      : quizResult.scorePercent >= passThreshold);
+  const failed = !!quizResult && !passed;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -194,8 +228,11 @@ export function TopicQuizOverlay({
         {/* Quiz questions */}
         {step === 'quiz' && quiz && (
           <div className="space-y-6 py-2">
-            <div className="bg-blue-50 text-blue-700 rounded-lg px-4 py-2 text-sm">
-              Answer all {quiz.questions.length} questions to check your understanding
+            <div className="bg-blue-50 text-blue-700 rounded-lg px-4 py-2 text-sm flex flex-wrap items-center justify-between gap-2">
+              <span>Answer all {quiz.questions.length} questions to check your understanding.</span>
+              <Badge variant="secondary" className="bg-white text-blue-800 border border-blue-200">
+                Pass threshold: {passThreshold}%
+              </Badge>
             </div>
             {quiz.questions.map((q, qIdx) => (
               <div key={qIdx} className="space-y-2">
@@ -257,12 +294,23 @@ export function TopicQuizOverlay({
                 </span>
               </div>
               <p className="text-sm text-gray-600">
-                {quizResult.correctCount} out of {quizResult.totalQuestions} correct
+                {quizResult.correctCount} out of {quizResult.totalQuestions} correct • Pass threshold: {passThreshold}%
               </p>
-              <p className={cn('text-sm font-medium mt-2', passed ? 'text-green-600' : 'text-amber-600')}>
+              <div className="mt-2 flex items-center justify-center gap-2">
+                <Badge
+                  className={cn(
+                    passed
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-amber-600 text-white'
+                  )}
+                >
+                  {passed ? 'Passed — Mastered' : 'Needs Review — Retry Required'}
+                </Badge>
+              </div>
+              <p className={cn('text-sm font-medium mt-2', passed ? 'text-green-700' : 'text-amber-700')}>
                 {passed
-                  ? 'Great job! You scored 80%+ and can proceed to the next topic.'
-                  : 'You can review the content or continue to the next topic anyway.'}
+                  ? `Great job! You met the ${passThreshold}% mastery threshold and unlocked progress.`
+                  : `You must score at least ${passThreshold}% to master this lesson and unlock gated modules. Review your weak areas and retry when ready.`}
               </p>
             </div>
 
@@ -331,29 +379,39 @@ export function TopicQuizOverlay({
           )}
           {step === 'results' && passed && (
             <Button
-              onClick={handleMarkComplete}
+              onClick={handleProceedAfterPass}
               className="w-full sm:w-auto bg-green-600 hover:bg-green-700"
             >
               <CheckCircle2 className="w-4 h-4 mr-2" />
-              Mark as Complete & Continue
+              Continue to Next Topic
             </Button>
           )}
           {step === 'results' && failed && (
-            <div className="flex gap-2 w-full sm:w-auto">
-              {remediationTriggered && !isRemediationLoading && (
-                <Button
-                  onClick={handleMarkComplete}
-                  variant="outline"
-                >
-                  Continue Anyway
-                  <ArrowRight className="w-4 h-4 ml-2" />
-                </Button>
-              )}
+            <div className="flex flex-wrap gap-2 w-full sm:w-auto justify-end">
+              <Button
+                onClick={handleRetryQuiz}
+                className="bg-neutral-900 hover:bg-neutral-800 text-white"
+              >
+                Retry Quiz
+              </Button>
               <Button
                 onClick={() => onOpenChange(false)}
                 variant="secondary"
               >
                 Review Content
+              </Button>
+              <Button
+                onClick={handleSkipAheadNotMastered}
+                disabled={skipping}
+                variant="outline"
+                className="text-amber-800 border-amber-300 hover:bg-amber-50"
+              >
+                {skipping ? (
+                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                ) : (
+                  <ArrowRight className="w-4 h-4 mr-2" />
+                )}
+                Skip Ahead (Not Mastered)
               </Button>
             </div>
           )}

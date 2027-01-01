@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Sidebar } from '../components/Sidebar';
 import { podcastAPI, getMediaUrl } from '../../services/api';
 
 interface PersonaOption {
@@ -91,8 +92,10 @@ const PodcastPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-neutral-50 py-8 px-4">
-      <div className="max-w-4xl mx-auto">
+    <div className="app-shell">
+      <Sidebar />
+      <main className="app-main">
+      <div className="app-content max-w-4xl">
         {/* Header */}
         <div className="bg-white rounded-lg shadow-sm p-6 mb-6">
           <h1 className="text-3xl font-bold text-neutral-900 mb-2">Podcast Generator</h1>
@@ -353,6 +356,7 @@ const PodcastPage: React.FC = () => {
           </div>
         )}
       </div>
+      </main>
     </div>
   );
 };
