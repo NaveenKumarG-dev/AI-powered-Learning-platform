@@ -92,30 +92,55 @@ class AssessmentResult(BaseModel):
 # ---------------------------------------------------------------------------
 
 class SyllabusTopicSchema(BaseModel):
-    topic_name: str = Field(..., min_length=2, max_length=200)
-    short_description: str = Field(..., min_length=5, max_length=400)
-    detailed_description: str = Field(..., min_length=10, max_length=1200)
-    estimated_duration_minutes: int = Field(..., ge=5, le=240)
+    topic_name: str
+    short_description: str
+    detailed_description: str
+    estimated_duration_minutes: int
+
+    @model_validator(mode='after')
+    def enforce_topic_bounds(self) -> 'SyllabusTopicSchema':
+        self.topic_name = self.topic_name.strip()[:200]
+        self.short_description = self.short_description.strip()[:400]
+        self.detailed_description = self.detailed_description.strip()[:1200]
+        self.estimated_duration_minutes = max(5, min(240, int(self.estimated_duration_minutes)))
+        if len(self.topic_name) < 2:
+            raise ValueError('topic_name is too short.')
+        return self
 
 
 class SyllabusModuleSchema(BaseModel):
-    module_name: str = Field(..., min_length=2, max_length=200)
-    module_description: str = Field(..., min_length=5, max_length=600)
+    module_name: str
+    module_description: str
     difficulty_level: Literal['beginner', 'intermediate', 'advanced'] = 'beginner'
-    topics: list[SyllabusTopicSchema] = Field(..., min_length=1, max_length=8)
+    topics: list[SyllabusTopicSchema]
+
+    @model_validator(mode='after')
+    def enforce_module_bounds(self) -> 'SyllabusModuleSchema':
+        self.module_name = self.module_name.strip()[:200]
+        self.module_description = self.module_description.strip()[:600]
+        if not self.topics:
+            raise ValueError('Each module must contain at least one topic.')
+        self.topics = self.topics[:8]
+        return self
 
 
 class SyllabusSchema(BaseModel):
-    course_name: str = Field(..., min_length=2, max_length=200)
-    course_objective: str = Field(..., min_length=5, max_length=800)
-    study_method: str = Field(..., max_length=100)
+    course_name: str
+    course_objective: str
+    study_method: str
     difficulty_level: Literal['Beginner', 'Intermediate', 'Advanced', 'beginner', 'intermediate', 'advanced'] = 'beginner'
-    total_modules: int = Field(..., ge=1, le=12)
-    total_estimated_hours: float = Field(..., ge=0.1, le=200.0)
-    modules: list[SyllabusModuleSchema] = Field(..., min_length=1, max_length=12)
+    total_modules: int = 1
+    total_estimated_hours: float = 1.0
+    modules: list[SyllabusModuleSchema]
 
     @model_validator(mode='after')
     def sync_totals(self) -> 'SyllabusSchema':
+        self.course_name = self.course_name.strip()[:200]
+        self.course_objective = self.course_objective.strip()[:800]
+        self.study_method = self.study_method.strip()[:100]
+        if not self.modules:
+            raise ValueError('Syllabus must contain at least one module.')
+        self.modules = self.modules[:12]
         self.total_modules = len(self.modules)
         total_mins = sum(t.estimated_duration_minutes for m in self.modules for t in m.topics)
         self.total_estimated_hours = round(total_mins / 60.0, 2)
@@ -248,17 +273,35 @@ class PodcastScriptOutput(BaseModel):
 
 
 class VideoSlide(BaseModel):
-    layout: Literal['title_bullets'] = 'title_bullets'
-    title: str = Field(..., min_length=2, max_length=140)
-    sub_points: list[str] = Field(..., min_length=2, max_length=5)
-    image_prompt: str = Field(..., min_length=5, max_length=300)
-    narration: str = Field(..., min_length=20, max_length=1200)
+    layout: Literal['title_bullets', 'title', 'bullets'] = 'title_bullets'
+    title: str
+    sub_points: list[str]
+    image_prompt: str
+    narration: str
+
+    @model_validator(mode='after')
+    def normalize_slide(self) -> 'VideoSlide':
+        self.layout = 'title_bullets'
+        self.title = self.title.strip()[:140]
+        self.sub_points = [str(p).strip() for p in self.sub_points if str(p).strip()][:5]
+        self.image_prompt = self.image_prompt.strip()[:300]
+        self.narration = self.narration.strip()[:1200]
+        if not self.sub_points:
+            raise ValueError('Each slide must include at least one bullet point.')
+        return self
 
 
 class VideoBlueprintOutput(BaseModel):
     theme: Literal['modern_dark', 'light_minimal', 'gradient_academic'] = 'modern_dark'
     video_style: str = 'cinematic'
-    slides: list[VideoSlide] = Field(..., min_length=4, max_length=10)
+    slides: list[VideoSlide]
+
+    @model_validator(mode='after')
+    def validate_slide_count(self) -> 'VideoBlueprintOutput':
+        if len(self.slides) < 3:
+            raise ValueError('Video blueprint must include at least 3 slides.')
+        self.slides = self.slides[:10]
+        return self
 
 
 # ---------------------------------------------------------------------------

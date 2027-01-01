@@ -103,7 +103,7 @@ def index_lesson_content(lesson, *, user=None) -> int:
             metadata={'lesson_id': lesson.id, 'chunks_embedded': len(to_embed_texts)},
         )
 
-        for idx, vector in zip(to_embed_indices, vectors):
+        for idx, vector in zip(to_embed_indices, vectors, strict=True):
             DocumentChunk.objects.update_or_create(
                 lesson=lesson,
                 chunk_index=idx,

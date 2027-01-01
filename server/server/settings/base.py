@@ -213,7 +213,7 @@ CELERY_TASK_EAGER_PROPAGATES = env_bool('CELERY_TASK_EAGER_PROPAGATES', False)
 # ---------------------------------------------------------------------------
 AI_PROVIDER = 'google_gemini'
 GOOGLE_API_KEY = os.environ.get('GOOGLE_API_KEY') or os.environ.get('GEMINI_API_KEY', '')
-GEMINI_MODEL = os.environ.get('GEMINI_MODEL', 'gemini-2.5-flash')
+GEMINI_MODEL = os.environ.get('GEMINI_MODEL', 'gemini-3.5-flash-lite')
 GEMINI_CODING_MODEL = os.environ.get('GEMINI_CODING_MODEL', GEMINI_MODEL)
 GEMINI_REVIEW_MODEL = os.environ.get('GEMINI_REVIEW_MODEL', GEMINI_MODEL)
 GEMINI_EMBEDDING_MODEL = os.environ.get('GEMINI_EMBEDDING_MODEL', 'gemini-embedding-001')

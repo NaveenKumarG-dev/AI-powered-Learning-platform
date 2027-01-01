@@ -24,9 +24,9 @@ def get_gemini_config() -> GeminiConfig:
     return GeminiConfig(
         provider=getattr(settings, 'AI_PROVIDER', 'google_gemini'),
         api_key=getattr(settings, 'GOOGLE_API_KEY', '') or '',
-        default_model=getattr(settings, 'GEMINI_MODEL', 'gemini-2.5-flash'),
-        coding_model=getattr(settings, 'GEMINI_CODING_MODEL', 'gemini-2.5-flash'),
-        review_model=getattr(settings, 'GEMINI_REVIEW_MODEL', 'gemini-2.5-flash'),
+        default_model=getattr(settings, 'GEMINI_MODEL', 'gemini-3.5-flash-lite'),
+        coding_model=getattr(settings, 'GEMINI_CODING_MODEL', 'gemini-3.5-flash-lite'),
+        review_model=getattr(settings, 'GEMINI_REVIEW_MODEL', 'gemini-3.5-flash-lite'),
         embedding_model=getattr(settings, 'GEMINI_EMBEDDING_MODEL', 'gemini-embedding-001'),
         timeout_seconds=int(getattr(settings, 'GEMINI_REQUEST_TIMEOUT', 60)),
         max_retries=int(getattr(settings, 'GEMINI_MAX_RETRIES', 2)),
