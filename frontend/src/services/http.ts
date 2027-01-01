@@ -2,7 +2,7 @@ import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'ax
 import { parseError } from '../utils/errorHandler';
 
 const rawBase = (import.meta as any).env?.VITE_API_URL || '';
-export const API_BASE_URL = rawBase || (import.meta.env.DEV ? 'http://localhost:8000/api' : '/api');
+export const API_BASE_URL = rawBase || '/api';
 
 /**
  * Resolve backend media URLs cleanly without hardcoding localhost:8000.

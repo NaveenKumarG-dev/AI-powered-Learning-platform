@@ -22,6 +22,11 @@ interface AdminStats {
     total_enrollments: number;
     active_today: number;
   };
+  pagination?: {
+    page: number;
+    page_size: number;
+    total: number;
+  };
   activity_breakdown: Array<{
     activity_type: string;
     input_tokens: number;
@@ -218,6 +223,8 @@ export default function AdminDashboardPage() {
   const [expandedUser, setExpandedUser] = useState<number | null>(null);
   const [dateFrom, setDateFrom]         = useState('');
   const [dateTo, setDateTo]             = useState('');
+  const [page, setPage]                 = useState(1);
+  const pageSize = 25;
 
   // Auth guard – only staff
   useEffect(() => {
@@ -228,7 +235,7 @@ export default function AdminDashboardPage() {
   const fetchStats = async () => {
     setLoading(true); setError(null);
     try {
-      const params: Record<string, string> = {};
+      const params: Record<string, string | number> = { page, page_size: pageSize };
       if (activeFilter !== 'all') params.activity_type = activeFilter;
       if (dateFrom) params.date_from = dateFrom;
       if (dateTo)   params.date_to   = dateTo;
@@ -246,7 +253,7 @@ export default function AdminDashboardPage() {
     }
   };
 
-  useEffect(() => { if (isAuthenticated) fetchStats(); }, [activeFilter, dateFrom, dateTo, isAuthenticated]);
+  useEffect(() => { if (isAuthenticated) fetchStats(); }, [activeFilter, dateFrom, dateTo, page, isAuthenticated]);
 
   const filteredUsers = useMemo(() => {
     if (!stats) return [];
@@ -578,6 +585,29 @@ export default function AdminDashboardPage() {
               </tbody>
             </table>
           </div>
+          {s.pagination && (
+            <div style={{ padding: '12px 24px', borderTop: '1px solid #f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12, color: '#64748b' }}>
+              <span>
+                Page {s.pagination.page} of {Math.max(1, Math.ceil(s.pagination.total / s.pagination.page_size))} · {s.pagination.total} total users
+              </span>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  onClick={() => setPage(p => Math.max(1, p - 1))}
+                  disabled={s.pagination.page <= 1}
+                  style={{ ...styles.dateInput, cursor: s.pagination.page <= 1 ? 'not-allowed' : 'pointer', opacity: s.pagination.page <= 1 ? 0.5 : 1 }}
+                >
+                  Previous
+                </button>
+                <button
+                  onClick={() => setPage(p => p + 1)}
+                  disabled={s.pagination.page * s.pagination.page_size >= s.pagination.total}
+                  style={{ ...styles.dateInput, cursor: s.pagination.page * s.pagination.page_size >= s.pagination.total ? 'not-allowed' : 'pointer', opacity: s.pagination.page * s.pagination.page_size >= s.pagination.total ? 0.5 : 1 }}
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* ── Recent Activity Feed ── */}

@@ -129,7 +129,7 @@ export default function PopularCoursesPage() {
   const fetchCourses = async () => {
     try {
       setLoading(true);
-      const response = await courseAPI.list({ is_popular: true });
+      const response = await courseAPI.list({ is_popular: true, page_size: 100 });
       setCourses(response.results || []);
       setError(null);
     } catch (err: any) {
