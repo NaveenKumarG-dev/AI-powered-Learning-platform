@@ -582,3 +582,130 @@ Key module gains vs Phase A: `#14 Interactive Study Guide` (`37.0 → 72.0`, `+3
 7. **Full Technical-Readiness Re-score:** Not re-audited separately in Phase B (previous verified baseline `80 / 100` remains unchanged; security/static-check regressions verified clean via Ruff, Bandit, `npm audit`, and secret scan).
 
 **Phase B is complete and verified locally. Stopped for owner review before commencing Phase C.**
+
+
+---
+
+## 16. Implementation Phase C — Flagship Multimedia and Coding Laboratory Redesign
+
+**Branch:** `feature/flagship-multimedia-coding` (branched from `1c4b066` on `feature/adaptive-learning-engine`; **local only — NOT pushed, NOT merged to `main`, deployment strictly ON HOLD**).  
+**Baseline Preserved:** [PRODUCT_QUALITY_AND_ARCHITECTURE_AUDIT.md](PRODUCT_QUALITY_AND_ARCHITECTURE_AUDIT.md) remains unmodified as the pre-Phase-A baseline (**54 / 100**, exact `54.10`).  
+**Phase C Commits:**
+- `cbcfabe` — `feat(media): add Gemini TTS service, MultimediaJob lifecycle, and InnoDB lock fix`
+- `2e691c2` — `feat(video): redesign audio-first educational video engine and authenticated player`
+- `c43526b` — `feat(podcast): add chaptered multi-speaker podcasts and consolidated audio player`
+- `e6aa549` — `feat(coding): add oracle verification, Pyodide Web Worker, and redesigned lab UI`
+- `630f214` — `test(phase-c): add MySQL/Vitest tests, live evals, and E2E screenshots`
+- *(plus this report commit: `docs(report): document Phase C multimedia and coding laboratory redesign`)*
+
+> **Phase B Carry-Overs Addressed:**
+> 1. Updated code default `AI_PROMPT_VERSION` from `'2.1.0'` to `'3.0.0'` in `server/server/settings/base.py` *(local git-ignored `server/.env` still sets `2.0.0` and was intentionally left untouched)*.
+> 2. Extended `_repair_json_latex_escapes()` in `server/api/services/ai/rag.py` to repair `P(A \nmid B)` → `P(A \mid B)` without altering valid `a \nmid b` divisibility notation (verified by unit test).
+> 3. **New real concurrency bug caught & fixed during full MySQL 56-test run:** `mastery_service.py` previously hit a timing-dependent MySQL 8.0 InnoDB gap-lock deadlock (`OperationalError 1213`) on first-ever concurrent inserts in `test_concurrent_mastery_evidence_idempotency`. Fixed via `LearnerConceptMastery.objects.bulk_create(..., ignore_conflicts=True)` *outside* the `SELECT ... FOR UPDATE` transaction plus bounded 3-attempt retry on transient InnoDB deadlock `1213`.
+
+### 16.1 Subphase C1 — Centralized Gemini TTS & Shared `MultimediaJob` Lifecycle
+
+- **Broken Edge-TTS Replaced (`server/api/services/tts_service.py`):**
+  - Edge-TTS (`403`) replaced by centralized **`GeminiTTSService`** using the official `google.genai` SDK with configurable **4-model fallback chain** verified live on the owner API key: `gemini-3.8-flash-tts`, `gemini-3.1-flash-tts-preview`, `gemini-3.8-flash-lite-tts`, `gemini-2.5-flash-preview-tts` (instant failover on `429`/`RESOURCE_EXHAUSTED`; `gemini-2.5-pro-preview-tts` returned `429` during probe).
+  - Features: pure spoken-text synthesis, PCM→WAV wrapping (`audio/L16;codec=pcm;rate=24000` & `audio/wav`), LaTeX-to-spoken normalization (`prepare_spoken_text`), SHA-256 disk caching (`server/media/tts_cache/`), FFmpeg `loudnorm=-16 LUFS` normalization, exact `ffprobe` audio durations, real `TokenUsage` tracking (`activity_type='tts'`, `is_estimated=False`), multi-speaker `synthesize_dialogue_turns()` with exact per-turn timestamps, and clean temp-file cleanup.
+  - **Real Defect Caught by Direct Listening:** On the first live podcast synthesis, Gemini TTS read the meta-instruction prefix `"Read clearly as an educator:"` verbatim into the audio. Fixed by passing **pure spoken text only** (`contents=spoken`), cleared `tts_cache/`, and re-listened directly to the entire regenerated `53.68s` MP3 (`podcast_bayes_theorem_clean.mp3`) — confirming zero prefix leak and natural, crisp pronunciation.
+- **Unified `MultimediaJob` Model & API (`server/api/models.py`, migration `0004_*`, `server/api/services/media_jobs.py`):**
+  - Supports both `video` and `podcast` jobs across states: `queued | planning | validating | synthesizing_audio | rendering | final_validation | completed | failed | cancelled`, with ownership checks, `idempotency_key` deduplication, `progress_percent`, `stages_completed`, `cancel_requested`, `storyboard_data`, `transcript_data`, `chapters_data`, `quality_report`, `artifact_file`, and `captions_file`.
+  - Endpoints added: `GET/POST /api/media/jobs/`, `GET /api/media/jobs/<uuid>/`, `POST /api/media/jobs/<uuid>/cancel/`.
+  - `dispatch_multimedia_job()` honestly records `execution_backend` (`celery | celery_eager | local_thread | unavailable`). Because local Redis (`127.0.0.1:6379`) is **not running**, Celery async broker execution is **not** claimed verified; local thread/eager execution is recorded honestly.
+- **Protected Media Serving & Authenticated Blob Playback (`ProtectedMediaView` + `useAuthenticatedMediaUrl.ts`):**
+  - **Real Auth Bug Caught in Browser E2E:** Native `<video>`, `<track>`, and `<audio>` tags do not send the in-memory `Authorization: Bearer <jwt>` header, causing `401 Unauthorized` (`readyState: 0, duration: NaN`) against `/api/media/*`. Fixed with shared `useAuthenticatedMediaUrl()` hook fetching protected `/api/media/*` blobs via authenticated Axios (`baseURL: ''` for root-relative paths, `URL.createObjectURL` + cleanup revoke on unmount) — **zero** JWTs in query strings and **zero** weakening of `ProtectedMediaView`.
+  - **Real Caption Bug Caught in Browser E2E:** `ProtectedMediaView` authorized `.mp4` `Resource` records but returned `404` for sibling `.vtt` caption files referenced in `content_json.captions_url`. Fixed by authorizing sibling `.vtt` tracks strictly when the user has lesson/owner access to the parent `.mp4` `Resource` or `VideoTask` (verified by unit test + browser E2E `trackIsBlob: true`).
+
+### 16.2 Subphase C2 — Redesigned Educational Video Engine (`PQA-04`)
+
+- **Rendering Architecture Decision:** Evaluated Remotion, Motion Canvas, Manim, and trusted programmatic Chromium (`HTML5/SVG + local KaTeX + Pygments + AST-safe Matplotlib 300-DPI + FFmpeg`). Selected **trusted programmatic Chromium + FFmpeg** because:
+  1. Zero Node/Chromium runtime duplication beyond Playwright already installed in the repo (and `manim=False` locally).
+  2. Deterministic offline vector typography (`frontend/node_modules/katex/dist/`, zero CDN), Pygments line-spotlight IDE rendering, AST-safe declarative Matplotlib plots (zero `eval()`), and strict CSP (`default-src 'none'; script-src file: 'unsafe-inline'; style-src file: 'unsafe-inline'; font-src file:; img-src file: data:`).
+  3. Zero arbitrary LLM-generated executable renderer code — Gemini outputs only typed `VideoStoryboardLLM` JSON, re-validated locally by strict `VideoStoryboard` (`>=3` distinct scene types). *(Split into lean `VideoStoryboardLLM` grammar to resolve Gemini HTTP `400` "too many states for serving" on 10-branch `anyOf` + bounds.)*
+- **10 Supported Scene Types (`server/api/services/video_engine/`):** `title_intro`, `concept_definition`, `equation_derivation`, `math_plot`, `process_flow`, `comparison_split`, `code_walkthrough`, `worked_example`, `knowledge_check`, `summary_takeaways` across 3 palettes (`editorial_warm`, `academic_midnight`, `clean_slate`).
+- **Audio-First Pipeline (`pipeline.py`):** Synthesizes every narration beat first, measures exact `ffprobe` durations, renders one `1920×1080` progressive-reveal frame per beat, encodes FFmpeg beat clips with fade-in + trailing pauses, concatenates to faststart MP4, emits WebVTT captions + chapters + synced transcript, and runs automated QA (`validator.py`: layout diversity, blank-frame std-dev, Playwright DOM overflow, `ffprobe` streams, A/V delta `<=0.75s`, silence ratio, VTT validity).
+- **Real Visual Bug Caught & Fixed (`renderer.py:79`):** `_find_katex_dist()` used `parents[5]` (`D:\`) instead of **`parents[4]`** (repo root), leaving equation boxes blank inside `equation_derivation`. Fixed to `parents[4]`, added regression test (`test_video_renderer_finds_local_katex_and_embeds_it`), re-rendered both `math_bayes` and `ml_gradient_descent` equation scenes (visually verified razor-sharp KaTeX!), and **zero-cost FFmpeg re-muxed** Scene 3 into both saved MP4s (`math_bayes.mp4`: `57.36s → 57.42s`; `ml_gradient_descent.mp4`: `59.39s → 59.50s`). Directly watched and listened to `ml_gradient_descent.mp4` (`00:00–00:59`, full audio + frames, and re-verified patched Scene 3 at `00:30–00:40`).
+
+| Domain Video | Mode | Duration | Scene Types | Blank / Overflow | A/V Delta | TTS Model | Elapsed |
+| --- | --- | :-: | --- | :-: | :-: | --- | :-: |
+| `math_bayes` (`Bayes' Theorem`) | Full narrated MP4 + VTT *(S3 KaTeX re-muxed)* | `57.42s` | `title_intro`, `concept_definition`, `equation_derivation`, `summary_takeaways` | `0 / 0` | `0.027s` | `gemini-3.1-flash-tts-preview` | `81.88s` |
+| `bio_crispr` (`CRISPR-Cas9`) | Full narrated MP4 + VTT | `67s` | `title_intro`, `concept_definition`, `process_flow`, `summary_takeaways` | `0 / 0` | `0.062s` | `gemini-3.1-flash-tts-preview` | `59.94s` |
+| `ml_gradient_descent` (`Gradient Descent`) | Full narrated MP4 + VTT *(S3 KaTeX re-muxed)* | `59.50s` | `title_intro`, `concept_definition`, `equation_derivation`, `math_plot` | `0 / 0` | `0.079s` | `gemini-3.1-flash-tts-preview` | `69.98s` |
+| `prog_decorators` (`Python Decorators`) | **Keyframes only (TTS daily `429`)** | — | `title_intro`, `concept_definition`, `code_walkthrough`, `summary_takeaways` | `0 / 0` | — | *quota exhausted* | — |
+
+- **Player Integration (`EducationalVideoPlayer.tsx`):** Native WebVTT `<track>`, playback speed (`0.75×–2×`), `Scenes` / `Transcript` tabs with click-to-seek, `4 scene layouts` + `Captions (CC)` badges, `localStorage` resume position, and explicit **"Viewing does not auto-award mastery"** disclaimer.
+
+### 16.3 Subphase C3 — Redesigned Podcast & Audio Learning (`PQA-05`)
+
+- **Backend (`server/api/services/podcast_service.py`):** Replaced shallow script prompt with chaptered `PodcastEpisodeOutput` (anti-fluff prompt, `max_retries=2`), wired to shared `GeminiTTSService` with distinct `Kore` / `Puck` voices, exact per-turn timestamps, chapter boundaries, key takeaways, and persisted transcript (`schema_version: '2.0'`).
+- **Live Episode Evaluated (Directly Listened):** `podcast_bayes_theorem_clean.mp3` — **`53.68s`**, `860,204` bytes, **`gemini-3.8-flash-tts`**, `Kore` (Dr. Maya) & `Puck` (Alex), **3 chapters**, **6 turns**, **129 words**, generated in **`47.09s`**. Direct audio review confirmed **zero spoken meta-prefix**, crystal-clear voice separation, natural pacing, and accurate base-rate math (`10` diseased → `9` true positives; `990` healthy → `89` false positives; `9 / 98 ≈ 9.2%`). *(Earlier `174.84s` 12-turn artifact retained only locally in git-ignored `server/media/eval_phase_c/` with prefix-leak history documented honestly.)*
+- **Consolidated UI (`AudioEpisodePlayer.tsx`):** Reused across `TopicPage.tsx`, `PodcastPage.tsx`, and `podcast-dialog.tsx` with playback speed (`0.75×–2×`), chapter jumps, synced speaker-badged click-to-seek transcript, `localStorage` resume position, key takeaways, and authenticated MP3 download.
+
+### 16.4 Subphase C4 — Coding Laboratory & Deterministic Oracle Verification (`PQA-03`)
+
+- **Dual Architecture (`coding_verification_service.py` + `code_problem_service.py` + `pyodide-worker.js`):**
+  1. **Backend Verification & Containment:** Added `CodingProblem.VerificationStatus` (`draft | unverified | static_checked | oracle_verified | verified | invalid`), AST safety validation, **20 independent deterministic math/algorithm oracles**, float-tolerance comparison, bounded 2-attempt regeneration when AI test cases contradict the oracle, and strict API hiding of `reference_solution`. **Host-level Python execution remains permanently removed (`CODE_RUNNER_ENABLED=false`).** Mastery evidence is emitted **only** on Docker-verified `verified` submissions.
+  2. **Isolated In-Browser Practice Runner (`frontend/public/pyodide-worker.js`, `usePyodideRunner.ts`):** Pinned Pyodide `v0.27.5` Web Worker locking down `fetch`/`XMLHttpRequest`/`importScripts` immediately after runtime load, with hard `worker.terminate()` timeouts (`5s` warm / `12s` cold). Explicitly labeled **`Browser Practice (Unauthoritative)`** — never updates authoritative grades or mastery.
+  3. **Redesigned Workspace (`CodingAssessmentPage.tsx`):** Monaco Editor, `Oracle Verified` / `Static Checked` / `Unverified` badges, worked examples, progressive hints, concept explanation toggle, custom stdin, submission history, `localStorage` draft persistence, stacked layout fix (preventing horizontal button clipping caught in screenshot review), and honest `503`/`409` containment banner for authoritative Docker grading.
+- **Live 6-Problem Coding Benchmark (`scripts/phase_c/results_eval_phase_c.json`):** **`6/6` `oracle_verified`** across 6 visible + hidden tests each: `l2_norm` (attempt 1, `4.36s`), `bayes_posterior` (attempt 1, `3.86s` — earlier run also caught `1/6` wrong AI test & self-repaired), `balanced_brackets` (attempt 1, `3.55s`), `fibonacci` (attempt 1, `3.45s`), `is_prime` (attempt 1, `3.25s`), and `ols_slope` (**attempt 2, `10.07s`** — oracle caught wrong AI expected output on attempt 1 and self-repaired!).
+
+### 16.5 Tracked Product-Quality Findings Status (Phase C)
+
+| Finding | Priority | Phase C Status | Summary & Evidence |
+| --- | :-: | --- | --- |
+| **PQA-03** | **P0** | **Substantially Resolved** *(Docker offline)* | `6/6` live problems `oracle_verified` w/ self-repair; live **Pyodide Web Worker `2/2` PASS** (`56ms` warm); `reference_solution` hidden; `CODE_RUNNER_ENABLED=false` stays blocked (`503`) until Docker daemon is available for authoritative grading |
+| **PQA-04** | **P1** | **Substantially Resolved** *(Redis/TTS quota caveats)* | 10-scene audio-first Chromium+KaTeX+Pygments+Matplotlib+FFmpeg engine; **`3/4` narrated MP4+VTT live** (`blanks=0, overflows=0, A/V Δ≤0.079s`), `1/4` keyframe-only on daily free-tier TTS `429`; KaTeX `parents[4]` fix + S3 re-mux + VTT sibling auth verified |
+| **PQA-05** | **P1** | **Resolved** *(Redis offline)* | Edge-TTS `403` replaced by `GeminiTTSService` (4-model fallback, SHA-256 cache, `loudnorm`); clean `53.68s` 2-voice MP3 verified by direct listening + consolidated `AudioEpisodePlayer` w/ chapters & synced speaker transcript |
+
+### 16.6 Consolidated Verification Results (All Measured Locally)
+
+| Check / Suite | Verified Result |
+| --- | --- |
+| Backend MySQL 8.0.43 full suite (`api.tests`) | **`56/56` PASS** (`69.596s`, incl. new KaTeX, sibling `.vtt` auth, & fixed InnoDB deadlock `test_concurrent_mastery_evidence_idempotency`) |
+| `manage.py makemigrations --check --dry-run` / `check` | `No changes detected` / `0 issues (0 silenced)` |
+| `ruff check api server` | **`All checks passed!`** |
+| `bandit -r api server -x api/migrations -ll -q` | **`0` Medium/High issues** *(Low `nosec` warnings on disabled Docker path unchanged)* |
+| Frontend `tsc --noEmit` / `eslint src` | **`0` errors / `0` warnings** |
+| Frontend `vitest run` | **`12/12` files, `29/29` tests PASS** *(incl. authenticated blob fetch assertions in `PhaseCComponents.test.tsx`)* |
+| Frontend `vite build` | Clean (`10.64s`) |
+| Browser E2E (`scripts/phase_c/verify_phase_c_browser.py`) | **Video `57.42s` (`readyState: 4, srcIsBlob: true, trackIsBlob: true`), Podcast `53.68s` (`readyState: 4, srcIsBlob: true, Synced Transcript (6), Chapters (3)`), Coding `Pyodide 2/2 PASS`, Docker submit `503`, `6/6` responsive (`390px` & `1366px`) `0` overflows, `0` unexpected `404`s** *(4 console lines: expected `503` Docker click + 2 pre-login refresh `401` checks)* |
+| Working-tree secret scan (`416` files, excl. `.env` & media binaries) | **`SECRET_SCAN_HITS=0`** |
+| MySQL DB state after E2E cleanup | **`47` total courses (`9` parent domains), `30` concepts, `27` edges, `0` E2E leftovers, `0` leftover `MultimediaJob` rows, historical `enrollment_id=2, lesson_id=7` untouched** |
+| Live Gemini token usage (`results_eval_phase_c.json`) | `video_generation:gemini-3.5-flash-lite`: 4 calls (`2,785 in / 4,326 out`); `tts:gemini-3.1-flash-tts-preview`: 10 calls (`333 in / 3,036 out`); `tts:gemini-3.8-flash-tts`: 12 calls (`340 in / 2,776 out`) — **`0` estimated calls** |
+
+*Evidence screenshots committed under `assets/screenshots/phase_c/` (`ui_video_player.png`, `ui_podcast_player.png`, `ui_coding_workspace.png`, `ui_mobile_390_coding.png`, and 16 keyframe PNGs across all 4 video domains).*
+
+### 16.7 Updated Product-Quality Scorecard (Same Exact 10-Dim Rubric & Weights)
+
+*Computed programmatically matching baseline `54.10`, Phase A `59.90`, and Phase B `65.82`.*
+
+| Module | FC | AI | ED | RL | UX | PF | SC | MT | CT | CD | Phase B | **Phase C** | Gain |
+| --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | ---: | ---: | ---: |
+| `#10 Coding Laboratory & Sample Code` | 7 | 7 | 7 | 6 | 8 | 7 | 9 | 8 | 8 | 7 | 41.0 | **74.0** | `+33.0` |
+| `#11 Educational Video Generation` | 7 | 7 | 8 | 6 | 8 | 6 | 9 | 8 | 6 | 8 | 33.0 | **73.0** | `+40.0` |
+| `#12 Podcast & Audio Learning` | 8 | 8 | 8 | 7 | 8 | 7 | 9 | 8 | 7 | 7 | 37.0 | **77.0** | `+40.0` |
+
+| Category | Weight | Baseline | Phase A | Phase B | **Phase C** | Phase C Weighted |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Core Learning Loop (#4, #5, #6, #8, #9) | 35% | 57.20 | 66.40 | 72.80 | 72.80 | **25.48** |
+| Grounded RAG Tutor (#7) | 15% | 75.00 | 77.00 | 83.00 | 83.00 | **12.45** |
+| Multimedia — Video & Podcast (#11, #12) | 15% | 34.50 | 35.00 | 35.00 | **75.00** | **11.25** |
+| Coding Laboratory (#10) | 10% | 39.00 | 41.00 | 41.00 | **74.00** | **7.40** |
+| Platform UX, Mobile, Catalog & Progress (#1, #2, #3, #15, #18) | 15% | 58.82 | 66.27 | 73.47 | 73.47 | **11.02** |
+| Secondary Tools (#13, #14, #16; #17 removed) | 10% | 49.30 | 58.19 | 75.19 | 75.19 | **7.52** |
+| **Exact Weighted Product-Quality Score** | **100%** | **54.10** | **59.90** | **65.82** | — | **`75.12 → 75 / 100`** |
+
+*(Net gain: **`+9.30`** vs Phase B `65.82`; **`+21.02`** vs baseline `54.10`.)*
+
+### 16.8 Remaining Limitations & Honest Blockers (Ready for Phase D Review)
+
+1. **Docker Daemon Offline Locally:** Authoritative backend Python grading (`POST /api/coding/submissions/`) stays strictly disabled (`CODE_RUNNER_ENABLED=false`, returns `503`/`409`), so full Docker mutant verification of generated coding problems could not be runtime-tested yet.
+2. **Redis Broker Offline Locally (`127.0.0.1:6379`):** Asynchronous Celery worker queueing for `MultimediaJob` was **not** runtime-verified against a live broker; `dispatch_multimedia_job()` honestly executes in `local_thread`/`celery_eager` mode during local verification.
+3. **Free-Tier Gemini TTS Daily Quota:** `prog_decorators` video hit daily `429` across all 4 fallback TTS models during batch eval (keyframe-only output verified cleanly with `blanks=0, overflows=0`; narrated MP4 requires waiting for daily quota reset or a billed tier).
+4. **Minor Polish / Phase D Candidates:** Occasional redundant `"Step 1:"` card label inside LLM-generated `equation_derivation` steps; `PQA-19` monolith splitting (`TopicPage.tsx` / `StudioPanel.tsx`); `PQA-20` OpenAPI schema + cost KPI dashboard; `3` pre-existing frontend `npm audit` advisories (`dompurify`, `monaco-editor`, `tar` — `1 moderate, 2 high`); `server/.env` local override `AI_PROMPT_VERSION=2.0.0`; minor SVG Bezier graze in `mindmap_editorial_mastery.png`.
+5. **Owner-Controlled Holds:** Historical `enrollment_id=2, lesson_id=7` awaits owner approval to run `reconcile_legacy_completions --apply`; historical MongoDB credential exposure (`SEC-01`, commit `6e81f5e`), SMTP email delivery, and **all deployment/push/merge actions remain strictly ON HOLD**.
+6. **Pyodide Network Note:** In-browser Pyodide `v0.27.5` cold load requires outbound access to the pinned Pyodide CDN; offline environments should bundle Pyodide assets locally in a future hardening pass.
+7. **Media Binaries Not Committed:** Generated MP4/VTT/MP3 files under `server/media/eval_phase_c/` and cached TTS WAVs under `server/media/tts_cache/` remain local and git-ignored.
+
+**Phase C is complete and verified locally. Stopped for owner review before commencing Phase D.**
