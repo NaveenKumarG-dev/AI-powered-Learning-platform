@@ -9,7 +9,7 @@ from datetime import timedelta
 from decimal import Decimal
 from typing import Any
 
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, OperationalError, transaction
 from django.utils import timezone
 
 from api.models import (
@@ -51,11 +51,31 @@ def _recency_decay(age_days: float) -> float:
 def recompute_mastery_from_evidence(user, concept: Concept, *, now=None) -> LearnerConceptMastery:
     """Deterministically recompute LearnerConceptMastery from immutable MasteryEvidence rows."""
     now = now or timezone.now()
-    with transaction.atomic():
-        mastery, _ = LearnerConceptMastery.objects.select_for_update().get_or_create(
-            user=user, concept=concept,
-        )
-        prev_state = mastery.state
+    # Pre-create the row outside the FOR UPDATE transaction to avoid InnoDB gap-lock deadlocks
+    # when multiple concurrent requests record first-ever evidence for the same (user, concept).
+    LearnerConceptMastery.objects.bulk_create(
+        [LearnerConceptMastery(user=user, concept=concept)],
+        ignore_conflicts=True,
+    )
+    for attempt in range(3):
+        try:
+            with transaction.atomic():
+                mastery = LearnerConceptMastery.objects.select_for_update().get(
+                    user=user, concept=concept,
+                )
+                return _recompute_locked_mastery(mastery, user, concept, now=now)
+        except OperationalError as exc:
+            # Retry transient MySQL InnoDB deadlock (1213) with bounded attempts.
+            is_deadlock = getattr(exc, 'args', None) and exc.args[0] == 1213
+            if is_deadlock and attempt < 2:
+                continue
+            raise
+
+
+def _recompute_locked_mastery(mastery: LearnerConceptMastery, user, concept: Concept, *, now) -> LearnerConceptMastery:
+    """Compute and save mastery fields while caller holds a row-level lock."""
+    prev_state = mastery.state
+    if True:
         items = list(
             MasteryEvidence.objects.filter(user=user, concept=concept).order_by('recorded_at', 'id')
         )

@@ -223,8 +223,17 @@ AI_CONTENT_REVIEW_MAX_RETRIES = int(os.environ.get('AI_CONTENT_REVIEW_MAX_RETRIE
 AI_SYLLABUS_MAX_OUTPUT_TOKENS = int(os.environ.get('AI_SYLLABUS_MAX_OUTPUT_TOKENS', '8192'))
 AI_REVIEW_CHUNK_CHARS = int(os.environ.get('AI_REVIEW_CHUNK_CHARS', '4500'))
 AI_DAILY_TOKEN_QUOTA_PER_USER = int(os.environ.get('AI_DAILY_TOKEN_QUOTA_PER_USER', '250000'))
-AI_PROMPT_VERSION = os.environ.get('AI_PROMPT_VERSION', '2.1.0')
+AI_PROMPT_VERSION = os.environ.get('AI_PROMPT_VERSION', '3.0.0')
 RAG_CURRENT_LESSON_BOOST = float(os.environ.get('RAG_CURRENT_LESSON_BOOST', '0.05'))
+
+# Centralized Speech Synthesis (Phase C: Gemini TTS — replaces broken Edge-TTS)
+GEMINI_TTS_MODEL = os.environ.get('GEMINI_TTS_MODEL', 'gemini-3.8-flash-lite-tts')
+GEMINI_TTS_FALLBACK_MODEL = os.environ.get('GEMINI_TTS_FALLBACK_MODEL', 'gemini-2.5-flash-preview-tts')
+GEMINI_TTS_VOICE = os.environ.get('GEMINI_TTS_VOICE', 'Kore')
+GEMINI_TTS_HOST1_VOICE = os.environ.get('GEMINI_TTS_HOST1_VOICE', 'Kore')
+GEMINI_TTS_HOST2_VOICE = os.environ.get('GEMINI_TTS_HOST2_VOICE', 'Puck')
+GEMINI_TTS_TIMEOUT_SECONDS = int(os.environ.get('GEMINI_TTS_TIMEOUT_SECONDS', '90'))
+MEDIA_DISPATCH_MODE = os.environ.get('MEDIA_DISPATCH_MODE', 'celery').strip().lower()
 
 # Progression & mastery threshold (Phase A: PQA-01)
 MASTERY_PASS_THRESHOLD = int(os.environ.get('MASTERY_PASS_THRESHOLD', '80'))

@@ -55,6 +55,8 @@ from .media import (
     GeneratePersonaOptionsSerializer,
     GeneratePodcastRequestSerializer,
     GenerateScenarioOptionsSerializer,
+    MultimediaJobCreateSerializer,
+    MultimediaJobSerializer,
     VideoTaskCreateSerializer,
     VideoTaskStatusSerializer,
 )
@@ -76,7 +78,8 @@ __all__ = [
     'GenerateTopicMindMapRequestSerializer', 'GenerateTopicQuizRequestSerializer',
     'LearnerQuestionSerializer', 'LearningProfileSerializer', 'LearningRoadmapSerializer',
     'LessonProgressSerializer', 'LessonSerializer', 'ModuleProgressSerializer',
-    'ModuleSerializer', 'PasswordResetConfirmSerializer', 'PasswordResetRequestSerializer',
+    'ModuleSerializer', 'MultimediaJobCreateSerializer', 'MultimediaJobSerializer',
+    'PasswordResetConfirmSerializer', 'PasswordResetRequestSerializer',
     'PersonalizedSyllabusSerializer', 'QuestionSerializer', 'QuizAnswerSerializer',
     'QuizAttemptSerializer', 'ResourceSerializer', 'RunSampleCodeRequestSerializer',
     'TopicQuizEvaluateRequestSerializer', 'UserAchievementSerializer',

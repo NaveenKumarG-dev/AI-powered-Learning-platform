@@ -11,6 +11,7 @@ from .views import (
     CodeExecutionTaskStatusView,
     CodeSubmissionResultView,
     CodingProblemDetailView,
+    CodingProblemSubmissionsView,
     CookieTokenRefreshView,
     CoursePlanningStatusView,
     CoursePlanningView,
@@ -46,6 +47,9 @@ from .views import (
     LogoutView,
     ModuleProgressViewSet,
     ModuleViewSet,
+    MultimediaJobCancelView,
+    MultimediaJobDetailView,
+    MultimediaJobListCreateView,
     PasswordResetConfirmView,
     PasswordResetRequestView,
     ProtectedMediaView,
@@ -106,6 +110,11 @@ urlpatterns = [
     path('progress/study-heartbeat/', StudyHeartbeatView.as_view(), name='study-heartbeat'),
     path('admin/stats/', AdminStatsView.as_view(), name='admin-stats'),
 
+    # Shared Multimedia Jobs (Phase C: Video & Podcast)
+    path('media/jobs/', MultimediaJobListCreateView.as_view(), name='multimedia-jobs'),
+    path('media/jobs/<uuid:job_id>/', MultimediaJobDetailView.as_view(), name='multimedia-job-detail'),
+    path('media/jobs/<uuid:job_id>/cancel/', MultimediaJobCancelView.as_view(), name='multimedia-job-cancel'),
+
     # Authenticated Media Serving (works when DEBUG=False)
     path('media/<path:rel_path>', ProtectedMediaView.as_view(), name='protected-media'),
 
@@ -138,6 +147,7 @@ urlpatterns = [
     # Coding Lab
     path('coding/problems/generate/', GenerateCodingProblemView.as_view(), name='coding-problem-generate'),
     path('coding/problems/<int:problem_id>/', CodingProblemDetailView.as_view(), name='coding-problem-detail'),
+    path('coding/problems/<int:problem_id>/submissions/', CodingProblemSubmissionsView.as_view(), name='coding-problem-submissions'),
     path('coding/submissions/', CreateCodeSubmissionView.as_view(), name='coding-submission-create'),
     path('coding/tasks/<uuid:task_id>/', CodeExecutionTaskStatusView.as_view(), name='coding-task-status'),
     path('coding/submissions/<uuid:submission_id>/result/', CodeSubmissionResultView.as_view(), name='coding-submission-result'),

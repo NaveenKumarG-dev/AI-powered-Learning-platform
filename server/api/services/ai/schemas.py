@@ -294,13 +294,24 @@ class CodingTestCaseOutput(BaseModel):
         return self
 
 
+class CodingExampleOutput(BaseModel):
+    input_data: str = Field(..., max_length=500)
+    output_data: str = Field(..., max_length=500)
+    explanation: str = Field(default='', max_length=400)
+
+
 class CodingProblemOutput(BaseModel):
     title: str = Field(..., min_length=3, max_length=200)
     problem_statement: str = Field(..., min_length=20, max_length=3000)
     starter_code: str = Field(..., min_length=10, max_length=3000)
     reference_solution: str = Field(..., min_length=10, max_length=5000)
+    explanation: str = Field(default='', max_length=1500)
+    concept_tag: str = Field(default='', max_length=120)
+    oracle_key: str = Field(default='', max_length=64)
+    floating_point_tolerance: float = Field(default=1e-4, ge=0.0, le=0.1)
     difficulty: Literal['easy', 'intermediate', 'difficult'] = 'intermediate'
     constraints: dict[str, Any] = Field(default_factory=dict)
+    examples: list[CodingExampleOutput] = Field(default_factory=list, max_length=5)
     hints: list[str] = Field(default_factory=list, max_length=6)
     visible_tests: list[CodingTestCaseOutput] = Field(..., min_length=2, max_length=6)
     hidden_tests: list[CodingTestCaseOutput] = Field(..., min_length=2, max_length=6)
@@ -339,7 +350,20 @@ class ScenarioOptionsOutput(BaseModel):
 
 class PodcastTurn(BaseModel):
     speaker: str = Field(..., min_length=1, max_length=100)
-    text: str = Field(..., min_length=2, max_length=2000)
+    text: str = Field(..., min_length=6, max_length=1400)
+
+
+class PodcastChapter(BaseModel):
+    chapter_title: str = Field(..., min_length=2, max_length=90)
+    goal: str = Field(default='', max_length=220)
+    turns: list[PodcastTurn] = Field(..., min_length=2, max_length=6)
+
+
+class PodcastEpisodeOutput(BaseModel):
+    episode_title: str = Field(..., min_length=3, max_length=140)
+    summary: str = Field(default='', max_length=500)
+    key_takeaways: list[str] = Field(default_factory=list, max_length=5)
+    chapters: list[PodcastChapter] = Field(..., min_length=3, max_length=6)
 
 
 class PodcastScriptOutput(BaseModel):

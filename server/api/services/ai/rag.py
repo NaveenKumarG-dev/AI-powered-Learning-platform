@@ -48,6 +48,8 @@ def _repair_json_latex_escapes(text: str) -> str:
     fixed = re.sub(r'\r(ight|ho|angle)', r'\\r\1', fixed)
     fixed = re.sub(r'\t(hinspace|imes|heta|ext|au|riangle|o\b)', r'\\t\1', fixed)
     fixed = re.sub(r'\n(mid|eq|ot|abla|eg|u\b|atural)', r'\\n\1', fixed)
+    # In conditional probability notation P(A \nmid B), Gemini occasionally emits \nmid instead of \mid.
+    fixed = re.sub(r'(P\([^)$\n]{1,40})\\nmid\b', r'\1\\mid', fixed)
     return fixed
 _FOLLOWUP_CUE_RE = re.compile(
     r'\b(it|its|they|them|their|that|this|those|these|both|compare|difference|why|how so|elaborate|another example|explain more)\b',

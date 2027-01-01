@@ -225,9 +225,17 @@ DYNAMIC_SCRIPT_PROMPT = ChatPromptTemplate.from_messages([
 CODING_PROBLEM_PROMPT = ChatPromptTemplate.from_messages([
     (
         'system',
-        'Generate ONE deterministic Python coding exercise requiring `def solve(raw_input: str) -> str:`. '
-        'Double-check that your reference_solution produces the EXACT expected_output string for EVERY '
-        'visible and hidden test case (at least 2 visible and 2 hidden). ' + ANTI_INJECTION_CLAUSE,
+        'Generate ONE deterministic, pedagogically clear Python coding exercise requiring `def solve(raw_input: str) -> str:`. '
+        'Include:\n'
+        '- Clear problem_statement, explicit input/output format, constraints dict, 2+ concise examples, 2-4 progressive hints, and a concise explanation.\n'
+        '- A clean reference_solution using ONLY Python stdlib (no file I/O, network, os, sys, subprocess, eval, exec).\n'
+        '- At least 3 visible_tests and 3 hidden_tests covering normal cases, edge cases (zero/empty/boundary), and numerical accuracy.\n'
+        '- Double-check EVERY expected_output by tracing reference_solution mentally step-by-step.\n'
+        '- If the task matches one of these canonical deterministic oracles, set `oracle_key` to it EXACTLY (otherwise leave empty string): '
+        'fibonacci, factorial, is_prime, gcd, mean, median, variance, l2_norm, dot_product, cosine_similarity, sigmoid, bayes_posterior, ols_slope, '
+        'palindrome, word_count, anagram, balanced_brackets, fizzbuzz, celsius_to_fahrenheit, reverse_words.\n'
+        '- Set `concept_tag` to the core programming/domain concept tested.\n'
+        + ANTI_INJECTION_CLAUSE,
     ),
     (
         'human',
@@ -272,11 +280,59 @@ PODCAST_SCENARIOS_PROMPT = ChatPromptTemplate.from_messages([
 PODCAST_SCRIPT_PROMPT = ChatPromptTemplate.from_messages([
     (
         'system',
-        'Write an engaging, accurate educational podcast dialogue strictly between "{person1}" and "{person2}". '
-        'Every turn speaker field must match one of those two names exactly. '
+        'Write a substantive, deeply educational two-host podcast episode strictly between "{person1}" and "{person2}". '
+        'Every turn `speaker` MUST match one of those two names exactly. '
+        'Structure the episode into 4-6 meaningful chapters (`chapters` list with `chapter_title`, `goal`, and `turns`):\n'
+        '1. Hook & learning objective\n'
+        '2. Core mental model / intuition\n'
+        '3. Concrete worked example or mechanism\n'
+        '4. Common misconception (have the curious host raise a realistic mistake and resolve it!)\n'
+        '5. Key takeaway & reflection question.\n'
+        'QUALITY RULES:\n'
+        '- Target 10-16 rich conversational turns ({length_guidance}).\n'
+        '- BAN empty filler ("Great point!", "Absolutely!", "That is so cool!") and repetitive paraphrasing.\n'
+        '- Adapt depth to learner level and address weak concepts from <learner_mastery>.\n'
+        '- Write equations and symbols in natural speakable English where possible (avoid raw LaTeX delimiters).\n'
         'Theme: {instruction}\n{style_guidance}\n{retry_feedback}\n' + ANTI_INJECTION_CLAUSE,
     ),
-    ('human', '<lesson_context>\n{content}\n</lesson_context>'),
+    (
+        'human',
+        'Topic: {topic_name}\nTarget difficulty: {difficulty}\n'
+        '<learner_mastery>\n{mastery_brief}\n</learner_mastery>\n'
+        '<lesson_context>\n{content}\n</lesson_context>',
+    ),
+])
+
+VIDEO_STORYBOARD_PROMPT = ChatPromptTemplate.from_messages([
+    (
+        'system',
+        'You are an instructional designer creating a structured, visually diverse educational video storyboard.\n'
+        'Generate EXACTLY {target_scenes} scenes (no more, no fewer) using AT LEAST 3-4 DISTINCT `scene_type` values suited to the subject:\n'
+        '- `title_intro`: opening hook, learning objective, prerequisites.\n'
+        '- `concept_definition`: formal statement + everyday analogy + key terms.\n'
+        '- `equation_derivation`: 2-4 step-by-step KaTeX derivation equations (use VALID double-escaped LaTeX; keep concise!).\n'
+        '- `math_plot`: deterministic Matplotlib chart! `chart_kind` in `line_function | bar_comparison | scatter_regression`. '
+        'For `line_function`, provide safe `expr` in `x` (e.g. `x**2`, `sigmoid(x)`, `exp(-x**2)`) plus `x_min`/`x_max`. '
+        'For `bar_comparison` or `scatter_regression`, supply EXACT numerical `x_values`/`y_values` consistent with your narration!\n'
+        '- `process_flow`: 3-5 connected pipeline/mechanism steps (ideal for biology, ML workflows, algorithms!).\n'
+        '- `comparison_split`: structured side-by-side contrast (ideal for A vs B concepts).\n'
+        '- `code_walkthrough`: short executable snippet (<=18 lines) with `highlights` pointing to 1-indexed line numbers!\n'
+        '- `worked_example`: problem statement, 2-4 numeric/logical `worked_steps`, highlighted `final_answer`.\n'
+        '- `knowledge_check`: pause-and-think MCQ (Beat 0 asks question; Beat 1 reveals `correct_index` + explanation!).\n'
+        '- `summary_takeaways`: concise numbered takeaways + next step.\n\n'
+        'AUDIO-FIRST SYNC RULES:\n'
+        '- Each scene MUST have 2-3 concise `narration_beats` (`reveal_step` = 0, 1, 2...).\n'
+        '- Beat 0 introduces what appears at step 0; Beat 1 explains what unlocks at step 1; never spoil step 2 during Beat 0!\n'
+        '- Narration must be crisp, conversational, accurate, and speakable (avoid dumping raw LaTeX backslashes in narration `text`).\n'
+        '- Choose `theme` matching preference: `{preferred_theme}` (`editorial_warm`, `academic_midnight`, or `clean_slate`).\n'
+        + ANTI_INJECTION_CLAUSE,
+    ),
+    (
+        'human',
+        'Topic: {topic}\nTarget learner difficulty: {difficulty}\n'
+        '<learner_mastery>\n{mastery_summary}\n</learner_mastery>\n'
+        '<lesson_context>\n{content}\n</lesson_context>',
+    ),
 ])
 
 VIDEO_BLUEPRINT_PROMPT = ChatPromptTemplate.from_messages([

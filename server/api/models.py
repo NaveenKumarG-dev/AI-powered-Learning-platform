@@ -644,6 +644,8 @@ class CodingProblem(models.Model):
     class VerificationStatus(models.TextChoices):
         DRAFT = 'draft', 'Draft'
         UNVERIFIED = 'unverified', 'Unverified Practice'
+        STATIC_CHECKED = 'static_checked', 'Static Checked'
+        ORACLE_VERIFIED = 'oracle_verified', 'Oracle Verified'
         VERIFIED = 'verified', 'Sandbox Verified'
         INVALID = 'invalid', 'Invalid'
 
@@ -654,10 +656,18 @@ class CodingProblem(models.Model):
     lesson = models.ForeignKey(
         Lesson, on_delete=models.CASCADE, related_name='coding_problems', null=True, blank=True,
     )
+    primary_concept = models.ForeignKey(
+        'Concept', on_delete=models.SET_NULL, related_name='coding_problems', null=True, blank=True,
+    )
+    concept_slug = models.CharField(max_length=120, blank=True, default='', db_index=True)
     title = models.CharField(max_length=255)
     problem_statement = models.TextField()
     starter_code = models.TextField(blank=True, default='')
     reference_solution = models.TextField(blank=True, default='')
+    explanation = models.TextField(blank=True, default='')
+    examples = models.JSONField(default=list, blank=True)
+    oracle_key = models.CharField(max_length=64, blank=True, default='', db_index=True)
+    floating_point_tolerance = models.FloatField(default=1e-4)
     language = models.CharField(max_length=20, choices=Language.choices, default=Language.PYTHON)
     difficulty = models.CharField(max_length=15, choices=Difficulty.choices, default=Difficulty.INTERMEDIATE)
     constraints = models.JSONField(default=dict, blank=True)
@@ -1089,6 +1099,7 @@ class TokenUsage(models.Model):
         DYNAMIC_SCRIPT = 'dynamic_script', 'Dynamic Script'
         CONTENT_REVIEW = 'content_review', 'Content Review'
         EMBEDDING = 'embedding', 'RAG Embeddings'
+        TTS = 'tts', 'Speech Synthesis (TTS)'
 
     class Status(models.TextChoices):
         SUCCESS = 'success', 'Success'
@@ -1357,3 +1368,74 @@ class RemediationRecord(models.Model):
             models.Index(fields=['enrollment', 'lesson', 'status']),
             models.Index(fields=['user', 'dedup_hash']),
         ]
+
+
+# ===========================================================================
+# 18. Shared Multimedia Job Lifecycle (Phase C: PQA-04, PQA-05)
+# ===========================================================================
+
+class MultimediaJob(models.Model):
+    """Unified durable state machine for educational video and podcast generation."""
+
+    class JobType(models.TextChoices):
+        VIDEO = 'video', 'Educational Video'
+        PODCAST = 'podcast', 'Educational Podcast'
+
+    class Status(models.TextChoices):
+        QUEUED = 'queued', 'Queued'
+        PLANNING = 'planning', 'Planning'
+        VALIDATING = 'validating', 'Validating'
+        SYNTHESIZING_AUDIO = 'synthesizing_audio', 'Synthesizing Audio'
+        RENDERING = 'rendering', 'Rendering Media'
+        FINAL_VALIDATION = 'final_validation', 'Final Validation'
+        COMPLETED = 'completed', 'Completed'
+        FAILED = 'failed', 'Failed'
+        CANCELLED = 'cancelled', 'Cancelled'
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    job_type = models.CharField(max_length=16, choices=JobType.choices, db_index=True)
+    owner = models.ForeignKey(User, on_delete=models.CASCADE, related_name='multimedia_jobs')
+    enrollment = models.ForeignKey(
+        Enrollment, on_delete=models.SET_NULL, related_name='multimedia_jobs', null=True, blank=True,
+    )
+    lesson = models.ForeignKey(
+        Lesson, on_delete=models.SET_NULL, related_name='multimedia_jobs', null=True, blank=True,
+    )
+    resource = models.ForeignKey(
+        Resource, on_delete=models.SET_NULL, related_name='multimedia_jobs', null=True, blank=True,
+    )
+    topic = models.CharField(max_length=255)
+    status = models.CharField(max_length=24, choices=Status.choices, default=Status.QUEUED, db_index=True)
+    execution_backend = models.CharField(max_length=24, default='celery')
+    progress_percent = models.PositiveSmallIntegerField(default=0)
+    progress_message = models.TextField(blank=True, default='Queued.')
+    current_stage = models.CharField(max_length=32, blank=True, default='queued')
+    stages_completed = models.JSONField(default=list, blank=True)
+    idempotency_key = models.CharField(max_length=128, blank=True, default='', db_index=True)
+    celery_task_id = models.CharField(max_length=255, blank=True, default='')
+    request_params = models.JSONField(default=dict, blank=True)
+    artifact_file = models.FileField(upload_to='multimedia/%Y/%m/', blank=True, null=True)
+    captions_file = models.FileField(upload_to='multimedia/%Y/%m/', blank=True, null=True)
+    storyboard_data = models.JSONField(null=True, blank=True)
+    transcript_data = models.JSONField(null=True, blank=True)
+    chapters_data = models.JSONField(null=True, blank=True)
+    quality_report = models.JSONField(null=True, blank=True)
+    duration_seconds = models.PositiveIntegerField(null=True, blank=True)
+    retry_count = models.PositiveSmallIntegerField(default=0)
+    cancel_requested = models.BooleanField(default=False)
+    error_message = models.TextField(blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = 'multimedia_jobs'
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['owner', 'job_type', '-created_at']),
+            models.Index(fields=['lesson', 'job_type', '-created_at']),
+            models.Index(fields=['owner', 'idempotency_key']),
+        ]
+
+    def __str__(self):
+        return f'{self.job_type}:{self.id} ({self.status} {self.progress_percent}%)'
