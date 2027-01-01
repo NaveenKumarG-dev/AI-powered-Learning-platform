@@ -1,396 +1,298 @@
+"""Hardened Python code execution service.
+
+SECURITY CONTRACT (SEC-02):
+- NEVER executes untrusted learner code on the backend host OS.
+- Defaults to ``CODE_RUNNER_ENABLED=False`` / ``CODE_RUNNER_BACKEND=disabled``,
+  raising ``CodeRunnerDisabledError`` (mapped to HTTP 503).
+- When ``CODE_RUNNER_ENABLED=True`` and ``CODE_RUNNER_BACKEND=docker``, every
+  submission executes inside a fresh ephemeral container with:
+    --network=none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=32m
+    --memory=<limit> --cpus=<limit> --pids-limit=32
+    --user 65534:65534 --cap-drop=ALL --security-opt=no-new-privileges
+  and strict wall-clock timeout + stdout/stderr byte truncation + forced removal.
+- Host-level interactive subprocess sessions are intentionally disabled.
+"""
+
+import logging
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
-import threading
 import time
 import uuid
 from typing import Any
 
+from django.conf import settings
 
-class InteractiveSampleSession:
-    def __init__(self, session_id: str, process: subprocess.Popen, tmpdir: str):
-        self.session_id = session_id
-        self.process = process
-        self.tmpdir = tmpdir
-        self.stdout_buffer = ''
-        self.stderr_buffer = ''
-        self.stdout_cursor = 0
-        self.stderr_cursor = 0
-        self.lock = threading.Lock()
-        self.created_at = time.time()
-        self.last_activity = time.time()
+logger = logging.getLogger(__name__)
 
 
-_interactive_sessions: dict[str, InteractiveSampleSession] = {}
-_interactive_sessions_lock = threading.Lock()
+class CodeRunnerDisabledError(RuntimeError):
+    """Raised when the isolated sandbox runner is not enabled or unavailable."""
+
+
+class CodeRunnerValidationError(ValueError):
+    """Raised when a code submission violates size or input limits."""
+
+
+def _runner_enabled() -> bool:
+    return bool(getattr(settings, 'CODE_RUNNER_ENABLED', False)) and (
+        getattr(settings, 'CODE_RUNNER_BACKEND', 'disabled').lower() == 'docker'
+    )
+
+
+def _max_source_bytes() -> int:
+    return int(getattr(settings, 'CODE_RUNNER_MAX_SOURCE_BYTES', 20000))
+
+
+def _max_output_bytes() -> int:
+    return int(getattr(settings, 'CODE_RUNNER_MAX_OUTPUT_BYTES', 65536))
+
+
+def _truncate(text: str, limit: int) -> str:
+    encoded = (text or '').encode('utf-8', errors='replace')
+    if len(encoded) <= limit:
+        return text or ''
+    return encoded[:limit].decode('utf-8', errors='replace') + '\n...[output truncated]'
 
 
 class CodeExecutionService:
-    """Runs learner Python submissions against generated test cases."""
+    """Runs learner Python submissions strictly inside isolated Docker sandboxes."""
 
-    def run_python_tests(self, source_code: str, test_cases: list[Any], timeout_seconds: int = 2) -> dict[str, Any]:
+    def is_available(self) -> bool:
+        return _runner_enabled() and shutil.which('docker') is not None
+
+    def _ensure_ready(self) -> None:
+        if not _runner_enabled():
+            raise CodeRunnerDisabledError(
+                'Code execution is disabled because no isolated sandbox runner is configured.'
+            )
+        if shutil.which('docker') is None:
+            raise CodeRunnerDisabledError(
+                'Code execution requires Docker, which is not available on this host.'
+            )
+
+    def _validate_source(self, source_code: str) -> None:
+        if not source_code or not source_code.strip():
+            raise CodeRunnerValidationError('Source code cannot be empty.')
+        if len(source_code.encode('utf-8')) > _max_source_bytes():
+            raise CodeRunnerValidationError(
+                f'Source code exceeds the {_max_source_bytes()}-byte limit.'
+            )
+
+    def run_python_tests(
+        self,
+        source_code: str,
+        test_cases: list[Any],
+        timeout_seconds: int | None = None,
+    ) -> dict[str, Any]:
+        self._ensure_ready()
+        self._validate_source(source_code)
+        timeout = int(timeout_seconds or getattr(settings, 'CODE_RUNNER_TIMEOUT_SECONDS', 5))
+
         results: list[dict[str, Any]] = []
         passed_count = 0
         total_count = len(test_cases)
 
         for case in test_cases:
-            result = self._run_single_case(source_code=source_code, raw_input=case.input_data, timeout_seconds=timeout_seconds)
+            res = self._run_in_docker(
+                source_code=source_code,
+                raw_input=case.input_data,
+                timeout_seconds=timeout,
+                mode='solve',
+            )
             expected = self._normalize_output(case.expected_output)
-            actual = self._normalize_output(result.get("stdout", ""))
-            passed = result.get("status") == "ok" and expected == actual
+            actual = self._normalize_output(res.get('stdout', ''))
+            passed = res.get('status') == 'ok' and expected == actual
             if passed:
                 passed_count += 1
 
-            case_result = {
-                "test_case_id": case.id,
-                "is_hidden": bool(case.is_hidden),
-                "passed": passed,
-                "input_data": case.input_data if not case.is_hidden else None,
-                "expected_output": case.expected_output if not case.is_hidden else None,
-                "actual_output": actual if not case.is_hidden else None,
-                "error_message": result.get("error_message", ""),
-                "stderr": result.get("stderr", "") if not case.is_hidden else "",
-                "runtime_ms": result.get("runtime_ms", 0),
-            }
-            results.append(case_result)
+            results.append({
+                'test_case_id': case.id,
+                'is_hidden': bool(case.is_hidden),
+                'passed': passed,
+                'input_data': case.input_data if not case.is_hidden else None,
+                'expected_output': case.expected_output if not case.is_hidden else None,
+                'actual_output': actual if not case.is_hidden else None,
+                'error_message': res.get('error_message', '') if not case.is_hidden else (
+                    'Execution failed' if res.get('error_message') else ''
+                ),
+                'stderr': res.get('stderr', '') if not case.is_hidden else '',
+                'runtime_ms': res.get('runtime_ms', 0),
+            })
 
         score = round((passed_count / total_count) * 100, 2) if total_count else 0.0
-        feedback = self._build_feedback(score, passed_count, total_count)
-
         return {
-            "score_percent": score,
-            "passed_tests": passed_count,
-            "total_tests": total_count,
-            "feedback": feedback,
-            "test_results": results,
+            'score_percent': score,
+            'passed_tests': passed_count,
+            'total_tests': total_count,
+            'feedback': self._build_feedback(score, passed_count, total_count),
+            'test_results': results,
         }
 
-    def run_python_sample(self, source_code: str, raw_input: str = '', timeout_seconds: int = 3) -> dict[str, Any]:
-        """Run learner sample code once and return stdout/stderr (no test assertions)."""
-        result = self._run_plain_script(source_code=source_code, raw_input=raw_input, timeout_seconds=timeout_seconds)
+    def run_python_sample(
+        self,
+        source_code: str,
+        raw_input: str = '',
+        timeout_seconds: int | None = None,
+    ) -> dict[str, Any]:
+        self._ensure_ready()
+        self._validate_source(source_code)
+        timeout = int(timeout_seconds or getattr(settings, 'CODE_RUNNER_TIMEOUT_SECONDS', 5))
+        res = self._run_in_docker(
+            source_code=source_code,
+            raw_input=raw_input[:4000],
+            timeout_seconds=timeout,
+            mode='script',
+        )
         return {
-            "status": result.get("status", "internal_error"),
-            "stdout": self._normalize_output(result.get("stdout", "")),
-            "stderr": result.get("stderr", ""),
-            "error_message": result.get("error_message", ""),
-            "runtime_ms": result.get("runtime_ms", 0),
+            'status': res['status'],
+            'stdout': self._normalize_output(res.get('stdout', '')),
+            'stderr': res.get('stderr', ''),
+            'error_message': res.get('error_message', ''),
+            'runtime_ms': res.get('runtime_ms', 0),
         }
 
-    def start_interactive_sample(self, source_code: str) -> dict[str, Any]:
-        self._cleanup_expired_sessions()
-
-        tmpdir = tempfile.mkdtemp(prefix="code_exec_live_")
-        script_path = os.path.join(tmpdir, "script.py")
-        with open(script_path, "w", encoding="utf-8") as f:
-            f.write(source_code)
-
-        env = {"PYTHONIOENCODING": "utf-8"}
-        process = subprocess.Popen(
-            [sys.executable, "-u", script_path],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            cwd=tmpdir,
-            env=env,
-            bufsize=0,
+    def start_interactive_sample(self, source_code: str, *, owner_id=None) -> dict[str, Any]:
+        """Interactive long-lived host processes are intentionally disabled for security."""
+        raise CodeRunnerDisabledError(
+            'Interactive terminal execution is disabled for security. Use single-run execution with stdin when the sandbox runner is enabled.'
         )
 
-        session_id = str(uuid.uuid4())
-        session = InteractiveSampleSession(session_id=session_id, process=process, tmpdir=tmpdir)
+    def send_interactive_input(self, session_id: str, user_input: str, *, owner_id=None) -> dict[str, Any]:
+        raise CodeRunnerDisabledError('Interactive terminal execution is disabled for security.')
 
-        with _interactive_sessions_lock:
-            _interactive_sessions[session_id] = session
+    def stop_interactive_sample(self, session_id: str, *, owner_id=None) -> dict[str, Any]:
+        raise CodeRunnerDisabledError('Interactive terminal execution is disabled for security.')
 
-        self._start_stream_reader(session, stream_name='stdout')
-        self._start_stream_reader(session, stream_name='stderr')
+    def _run_in_docker(
+        self,
+        *,
+        source_code: str,
+        raw_input: str,
+        timeout_seconds: int,
+        mode: str,
+    ) -> dict[str, Any]:
+        image = getattr(settings, 'CODE_RUNNER_DOCKER_IMAGE', 'python:3.11-slim')
+        memory = getattr(settings, 'CODE_RUNNER_MEMORY_LIMIT', '128m')
+        cpus = str(getattr(settings, 'CODE_RUNNER_CPUS', '0.5'))
+        max_out = _max_output_bytes()
+        container_name = f'lp_sandbox_{uuid.uuid4().hex[:16]}'
 
-        time.sleep(0.12)
-        output = self._consume_new_output(session)
-        is_running = process.poll() is None
-
-        if not is_running:
-            self._finalize_session(session_id)
-
-        return {
-            "session_id": session_id,
-            "output": self._normalize_output(output),
-            "is_running": is_running,
-            "exit_code": process.poll(),
-        }
-
-    def send_interactive_input(self, session_id: str, user_input: str) -> dict[str, Any]:
-        session = self._get_session(session_id)
-        if session is None:
-            return {
-                "session_id": session_id,
-                "output": "Session not found or already closed.",
-                "is_running": False,
-                "exit_code": None,
-            }
-
-        process = session.process
-        if process.poll() is None:
-            try:
-                if process.stdin:
-                    process.stdin.write((user_input or '') + "\n")
-                    process.stdin.flush()
-            except Exception as exc:
-                return {
-                    "session_id": session_id,
-                    "output": f"Traceback\n{str(exc)}",
-                    "is_running": False,
-                    "exit_code": process.poll(),
-                }
-
-        time.sleep(0.12)
-        output = self._consume_new_output(session)
-        is_running = process.poll() is None
-        exit_code = process.poll()
-
-        if not is_running:
-            self._finalize_session(session_id)
-
-        return {
-            "session_id": session_id,
-            "output": self._normalize_output(output),
-            "is_running": is_running,
-            "exit_code": exit_code,
-        }
-
-    def stop_interactive_sample(self, session_id: str) -> dict[str, Any]:
-        session = self._get_session(session_id)
-        if session is None:
-            return {
-                "session_id": session_id,
-                "output": "",
-                "is_running": False,
-                "exit_code": None,
-            }
-
-        process = session.process
-        if process.poll() is None:
-            try:
-                process.terminate()
-                process.wait(timeout=1)
-            except Exception:
-                try:
-                    process.kill()
-                except Exception:
-                    pass
-
-        time.sleep(0.05)
-        output = self._consume_new_output(session)
-        exit_code = process.poll()
-        self._finalize_session(session_id)
-
-        return {
-            "session_id": session_id,
-            "output": self._normalize_output(output),
-            "is_running": False,
-            "exit_code": exit_code,
-        }
-
-    def _run_plain_script(self, source_code: str, raw_input: str, timeout_seconds: int) -> dict[str, Any]:
-        """Execute source code as a normal Python script (no solve() contract)."""
-        with tempfile.TemporaryDirectory(prefix="code_exec_") as tmpdir:
-            script_path = os.path.join(tmpdir, "script.py")
-
-            with open(script_path, "w", encoding="utf-8") as f:
+        with tempfile.TemporaryDirectory(prefix='lp_code_') as tmpdir:
+            sub_path = os.path.join(tmpdir, 'submission.py')
+            with open(sub_path, 'w', encoding='utf-8') as f:
                 f.write(source_code)
 
-            env = {"PYTHONIOENCODING": "utf-8"}
-            command = [sys.executable, "-I", script_path]
-            # Provide at least one line of stdin so a single input() call does not immediately raise EOFError.
-            stdin_payload = raw_input if raw_input else "\n"
+            if mode == 'solve':
+                runner_path = os.path.join(tmpdir, 'runner.py')
+                with open(runner_path, 'w', encoding='utf-8') as f:
+                    f.write(
+                        "import importlib.util, sys\n"
+                        "spec = importlib.util.spec_from_file_location('submission', '/work/submission.py')\n"
+                        "mod = importlib.util.module_from_spec(spec)\n"
+                        "spec.loader.exec_module(mod)\n"
+                        "if not hasattr(mod, 'solve'):\n"
+                        "    raise AttributeError('Function solve(raw_input: str) is required')\n"
+                        "raw = sys.stdin.read()\n"
+                        "out = mod.solve(raw)\n"
+                        "sys.stdout.write('' if out is None else str(out).strip())\n"
+                    )
+                entry = '/work/runner.py'
+            else:
+                entry = '/work/submission.py'
+
+            cmd = [
+                'docker', 'run', '--rm', '-i',
+                '--name', container_name,
+                '--network=none',
+                '--read-only',
+                '--tmpfs', '/tmp:rw,noexec,nosuid,size=32m',
+                '--memory', memory,
+                '--memory-swap', memory,
+                '--cpus', cpus,
+                '--pids-limit=32',
+                '--cap-drop=ALL',
+                '--security-opt=no-new-privileges',
+                '--user', '65534:65534',
+                '-e', 'PYTHONDONTWRITEBYTECODE=1',
+                '-e', 'PYTHONIOENCODING=utf-8',
+                '-v', f'{os.path.abspath(tmpdir)}:/work:ro',
+                '--workdir', '/tmp',
+                image,
+                'python', '-I', '-u', entry,
+            ]
+
+            started = time.perf_counter()
             try:
                 completed = subprocess.run(
-                    command,
-                    input=stdin_payload,
-                    text=True,
-                    capture_output=True,
-                    timeout=timeout_seconds,
-                    cwd=tmpdir,
-                    env=env,
-                    check=False,
-                )
-                status = "ok" if completed.returncode == 0 else "runtime_error"
-                return {
-                    "status": status,
-                    "stdout": completed.stdout,
-                    "stderr": completed.stderr,
-                    "runtime_ms": 0,
-                    "error_message": "" if status == "ok" else (completed.stderr or "Runtime error"),
-                }
-            except subprocess.TimeoutExpired:
-                return {
-                    "status": "timeout",
-                    "stdout": "",
-                    "stderr": "",
-                    "runtime_ms": timeout_seconds * 1000,
-                    "error_message": "Execution timed out",
-                }
-            except Exception as exc:
-                return {
-                    "status": "internal_error",
-                    "stdout": "",
-                    "stderr": "",
-                    "runtime_ms": 0,
-                    "error_message": str(exc),
-                }
-
-    def _start_stream_reader(self, session: InteractiveSampleSession, stream_name: str) -> None:
-        stream = session.process.stdout if stream_name == 'stdout' else session.process.stderr
-        if stream is None:
-            return
-
-        def _reader() -> None:
-            while True:
-                ch = stream.read(1)
-                if ch == '':
-                    break
-                with session.lock:
-                    if stream_name == 'stdout':
-                        session.stdout_buffer += ch
-                    else:
-                        session.stderr_buffer += ch
-                    session.last_activity = time.time()
-
-        thread = threading.Thread(target=_reader, daemon=True)
-        thread.start()
-
-    def _consume_new_output(self, session: InteractiveSampleSession) -> str:
-        with session.lock:
-            out_new = session.stdout_buffer[session.stdout_cursor:]
-            err_new = session.stderr_buffer[session.stderr_cursor:]
-            session.stdout_cursor = len(session.stdout_buffer)
-            session.stderr_cursor = len(session.stderr_buffer)
-            session.last_activity = time.time()
-        return f"{out_new}{err_new}"
-
-    def _get_session(self, session_id: str) -> InteractiveSampleSession | None:
-        with _interactive_sessions_lock:
-            return _interactive_sessions.get(session_id)
-
-    def _finalize_session(self, session_id: str) -> None:
-        with _interactive_sessions_lock:
-            session = _interactive_sessions.pop(session_id, None)
-
-        if session is None:
-            return
-
-        try:
-            if session.process.poll() is None:
-                session.process.terminate()
-        except Exception:
-            pass
-
-        try:
-            shutil.rmtree(session.tmpdir, ignore_errors=True)
-        except Exception:
-            pass
-
-    def _cleanup_expired_sessions(self, max_age_seconds: int = 1800) -> None:
-        now = time.time()
-        expired_ids: list[str] = []
-        with _interactive_sessions_lock:
-            for session_id, session in _interactive_sessions.items():
-                if (now - session.last_activity) > max_age_seconds:
-                    expired_ids.append(session_id)
-
-        for session_id in expired_ids:
-            self._finalize_session(session_id)
-
-    def _run_single_case(self, source_code: str, raw_input: str, timeout_seconds: int) -> dict[str, Any]:
-        with tempfile.TemporaryDirectory(prefix="code_exec_") as tmpdir:
-            submission_path = os.path.join(tmpdir, "submission.py")
-            runner_path = os.path.join(tmpdir, "runner.py")
-
-            with open(submission_path, "w", encoding="utf-8") as f:
-                f.write(source_code)
-
-            runner_code = (
-                "import importlib.util\n"
-                "import sys\n"
-                "\n"
-                "spec = importlib.util.spec_from_file_location('submission', 'submission.py')\n"
-                "module = importlib.util.module_from_spec(spec)\n"
-                "spec.loader.exec_module(module)\n"
-                "if not hasattr(module, 'solve'):\n"
-                "    raise AttributeError('Function solve(raw_input: str) is required')\n"
-                "raw = sys.stdin.read()\n"
-                "result = module.solve(raw)\n"
-                "if result is None:\n"
-                "    result = ''\n"
-                "sys.stdout.write(str(result).strip())\n"
-            )
-            with open(runner_path, "w", encoding="utf-8") as f:
-                f.write(runner_code)
-
-            env = {"PYTHONIOENCODING": "utf-8"}
-            command = [sys.executable, "-I", runner_path]
-            try:
-                completed = subprocess.run(
-                    command,
+                    cmd,
                     input=raw_input,
                     text=True,
                     capture_output=True,
                     timeout=timeout_seconds,
-                    cwd=tmpdir,
-                    env=env,
                     check=False,
                 )
-                status = "ok" if completed.returncode == 0 else "runtime_error"
+                runtime_ms = int((time.perf_counter() - started) * 1000)
+                status = 'ok' if completed.returncode == 0 else 'runtime_error'
+                stderr = _truncate(completed.stderr, max_out)
                 return {
-                    "status": status,
-                    "stdout": completed.stdout,
-                    "stderr": completed.stderr,
-                    "runtime_ms": 0,
-                    "error_message": "" if status == "ok" else (completed.stderr or "Runtime error"),
+                    'status': status,
+                    'stdout': _truncate(completed.stdout, max_out),
+                    'stderr': stderr,
+                    'runtime_ms': runtime_ms,
+                    'error_message': '' if status == 'ok' else (stderr or 'Runtime error'),
                 }
             except subprocess.TimeoutExpired:
+                self._force_remove_container(container_name)
                 return {
-                    "status": "timeout",
-                    "stdout": "",
-                    "stderr": "",
-                    "runtime_ms": timeout_seconds * 1000,
-                    "error_message": "Execution timed out",
+                    'status': 'timeout',
+                    'stdout': '',
+                    'stderr': '',
+                    'runtime_ms': timeout_seconds * 1000,
+                    'error_message': f'Execution timed out after {timeout_seconds}s.',
                 }
             except Exception as exc:
+                self._force_remove_container(container_name)
+                logger.warning('Sandbox execution failed (%s)', exc.__class__.__name__)
                 return {
-                    "status": "internal_error",
-                    "stdout": "",
-                    "stderr": "",
-                    "runtime_ms": 0,
-                    "error_message": str(exc),
+                    'status': 'internal_error',
+                    'stdout': '',
+                    'stderr': '',
+                    'runtime_ms': 0,
+                    'error_message': 'Sandbox execution failed.',
                 }
 
-    def _normalize_output(self, value: str) -> str:
-        return (value or "").strip().replace("\r\n", "\n")
+    @staticmethod
+    def _force_remove_container(name: str) -> None:
+        try:
+            subprocess.run(['docker', 'rm', '-f', name], capture_output=True, timeout=5, check=False)
+        except Exception:
+            pass
 
-    def _build_feedback(self, score: float, passed: int, total: int) -> dict[str, Any]:
+    @staticmethod
+    def _normalize_output(value: str) -> str:
+        return (value or '').strip().replace('\r\n', '\n')
+
+    @staticmethod
+    def _build_feedback(score: float, passed: int, total: int) -> dict[str, Any]:
         if total == 0:
-            return {
-                "summary": "No tests were available.",
-                "next_steps": ["Try regenerating the coding problem."],
-            }
-
+            return {'summary': 'No tests were available.', 'next_steps': ['Regenerate the coding problem.']}
         if score == 100:
             return {
-                "summary": "Great job. All tests passed.",
-                "next_steps": ["Try optimizing your solution or handling additional edge cases."],
+                'summary': 'All tests passed.',
+                'next_steps': ['Review time/space complexity and edge cases.'],
             }
-
         return {
-            "summary": f"{passed}/{total} tests passed.",
-            "next_steps": [
-                "Compare your output format with expected output.",
-                "Handle edge cases like empty input and extra spaces.",
-                "Use the visible failed tests to debug your solve function.",
+            'summary': f'{passed}/{total} tests passed.',
+            'next_steps': [
+                'Compare your output format with expected output.',
+                'Handle boundary cases like empty input and extra whitespace.',
             ],
         }
+
+
+_code_execution_service: CodeExecutionService | None = None
 
 
 def get_code_execution_service() -> CodeExecutionService:
@@ -398,6 +300,3 @@ def get_code_execution_service() -> CodeExecutionService:
     if _code_execution_service is None:
         _code_execution_service = CodeExecutionService()
     return _code_execution_service
-
-
-_code_execution_service: CodeExecutionService | None = None
