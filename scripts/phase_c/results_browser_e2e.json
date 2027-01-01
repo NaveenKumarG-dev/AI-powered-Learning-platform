@@ -1,0 +1,84 @@
+{
+  "video_player": {
+    "loaded": true,
+    "meta": {
+      "readyState": 4,
+      "duration": 57.42,
+      "srcIsBlob": true,
+      "hasTrack": true,
+      "trackIsBlob": true
+    },
+    "has_captions_badge": true,
+    "has_layouts_badge": true,
+    "has_mastery_disclaimer": true
+  },
+  "podcast_player": {
+    "loaded": true,
+    "meta": {
+      "readyState": 4,
+      "duration": 53.68,
+      "srcIsBlob": true
+    },
+    "has_synced_transcript": true,
+    "has_chapters": true,
+    "has_speed_btn": true
+  },
+  "coding_workspace": {
+    "oracle_verified_badge": true,
+    "browser_practice_badge": true,
+    "hint_reveal_ok": true,
+    "docker_submit_safely_blocked": true,
+    "pyodide_2_of_2_passed": true,
+    "pyodide_note": "2/2 passed in live Pyodide Web Worker"
+  },
+  "responsive_checks": [
+    {
+      "width": 390,
+      "route": "/course/22/module/0/topic/0",
+      "scroll_width": 390,
+      "inner_width": 390,
+      "overflow": false
+    },
+    {
+      "width": 390,
+      "route": "/course/22/module/0/topic/0/coding/10",
+      "scroll_width": 390,
+      "inner_width": 390,
+      "overflow": false
+    },
+    {
+      "width": 390,
+      "route": "/podcast",
+      "scroll_width": 390,
+      "inner_width": 390,
+      "overflow": false
+    },
+    {
+      "width": 1366,
+      "route": "/course/22/module/0/topic/0",
+      "scroll_width": 1366,
+      "inner_width": 1366,
+      "overflow": false
+    },
+    {
+      "width": 1366,
+      "route": "/course/22/module/0/topic/0/coding/10",
+      "scroll_width": 1366,
+      "inner_width": 1366,
+      "overflow": false
+    },
+    {
+      "width": 1366,
+      "route": "/podcast",
+      "scroll_width": 1366,
+      "inner_width": 1366,
+      "overflow": false
+    }
+  ],
+  "console_errors": [
+    "Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+    "[AUTH ERROR] {timestamp: 2027-01-01T13:18:57.970Z, error: AxiosError: Request failed with status code 503\n    at settle (http://127.0.0.1:5173/node_modules/.\u2026, type: _AxiosError, message: Request failed with status code 503, code: ERR_BAD_R",
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ]
+}

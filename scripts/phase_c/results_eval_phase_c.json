@@ -1,0 +1,454 @@
+{
+  "tts_model_chain": [
+    "gemini-3.8-flash-tts",
+    "gemini-3.1-flash-tts-preview",
+    "gemini-3.8-flash-lite-tts",
+    "gemini-2.5-flash-preview-tts"
+  ],
+  "llm_model": "gemini-3.5-flash-lite",
+  "videos": [
+    {
+      "slug": "math_bayes",
+      "topic": "Bayes' Theorem",
+      "theme": "editorial_warm",
+      "ok": true,
+      "mode": "full_narrated_mp4",
+      "elapsed_s": 81.88,
+      "duration_seconds": 57,
+      "mp4_bytes": 1669012,
+      "mp4_rel_path": "server/media/eval_phase_c/math_bayes.mp4",
+      "vtt_rel_path": "server/media/eval_phase_c/math_bayes.vtt",
+      "keyframes": [
+        "assets/screenshots/phase_c/video_math_bayes_s1_title_intro.png",
+        "assets/screenshots/phase_c/video_math_bayes_s2_concept_definition.png",
+        "assets/screenshots/phase_c/video_math_bayes_s3_equation_derivation.png",
+        "assets/screenshots/phase_c/video_math_bayes_s4_summary_takeaways.png"
+      ],
+      "qa_passed": true,
+      "qa_issues": [],
+      "scene_count": 4,
+      "distinct_scene_types": [
+        "concept_definition",
+        "equation_derivation",
+        "summary_takeaways",
+        "title_intro"
+      ],
+      "blank_frames": 0,
+      "overflow_frames": 0,
+      "av_delta_s": 0.027,
+      "silence_ratio": 0.0,
+      "caption_cues": 8,
+      "tts_model": "gemini-3.1-flash-tts-preview",
+      "chapters": [
+        {
+          "scene_id": "scene_1",
+          "scene_type": "title_intro",
+          "title": "Introduction",
+          "start_seconds": 0.0,
+          "end_seconds": 15.11
+        },
+        {
+          "scene_id": "scene_2",
+          "scene_type": "concept_definition",
+          "title": "Core Concept",
+          "start_seconds": 15.11,
+          "end_seconds": 31.98
+        },
+        {
+          "scene_id": "scene_3",
+          "scene_type": "equation_derivation",
+          "title": "Mathematical Derivation",
+          "start_seconds": 31.98,
+          "end_seconds": 46.02
+        },
+        {
+          "scene_id": "scene_4",
+          "scene_type": "summary_takeaways",
+          "title": "Conclusion",
+          "start_seconds": 46.02,
+          "end_seconds": 57.26
+        }
+      ],
+      "katex_remuxed_zero_tts_cost": true
+    },
+    {
+      "slug": "bio_crispr",
+      "topic": "CRISPR-Cas9 Gene Editing",
+      "theme": "clean_slate",
+      "ok": true,
+      "mode": "full_narrated_mp4",
+      "elapsed_s": 59.94,
+      "duration_seconds": 67,
+      "mp4_bytes": 2013341,
+      "mp4_rel_path": "server/media/eval_phase_c/bio_crispr.mp4",
+      "vtt_rel_path": "server/media/eval_phase_c/bio_crispr.vtt",
+      "keyframes": [
+        "assets/screenshots/phase_c/video_bio_crispr_s1_title_intro.png",
+        "assets/screenshots/phase_c/video_bio_crispr_s2_concept_definition.png",
+        "assets/screenshots/phase_c/video_bio_crispr_s3_process_flow.png",
+        "assets/screenshots/phase_c/video_bio_crispr_s4_summary_takeaways.png"
+      ],
+      "qa_passed": true,
+      "qa_issues": [],
+      "scene_count": 4,
+      "distinct_scene_types": [
+        "concept_definition",
+        "process_flow",
+        "summary_takeaways",
+        "title_intro"
+      ],
+      "blank_frames": 0,
+      "overflow_frames": 0,
+      "av_delta_s": 0.062,
+      "silence_ratio": 0.0,
+      "caption_cues": 4,
+      "tts_model": "gemini-3.1-flash-tts-preview",
+      "chapters": [
+        {
+          "scene_id": "scene_1",
+          "scene_type": "title_intro",
+          "title": "Introduction",
+          "start_seconds": 0.0,
+          "end_seconds": 15.02
+        },
+        {
+          "scene_id": "scene_2",
+          "scene_type": "concept_definition",
+          "title": "Core Concept",
+          "start_seconds": 15.02,
+          "end_seconds": 33.68
+        },
+        {
+          "scene_id": "scene_3",
+          "scene_type": "process_flow",
+          "title": "Mechanism",
+          "start_seconds": 33.68,
+          "end_seconds": 51.69
+        },
+        {
+          "scene_id": "scene_4",
+          "scene_type": "summary_takeaways",
+          "title": "Summary",
+          "start_seconds": 51.69,
+          "end_seconds": 66.73
+        }
+      ]
+    },
+    {
+      "slug": "ml_gradient_descent",
+      "topic": "Gradient Descent & Convex Loss",
+      "theme": "academic_midnight",
+      "ok": true,
+      "mode": "full_narrated_mp4",
+      "elapsed_s": 69.98,
+      "duration_seconds": 59,
+      "mp4_bytes": 1574685,
+      "mp4_rel_path": "server/media/eval_phase_c/ml_gradient_descent.mp4",
+      "vtt_rel_path": "server/media/eval_phase_c/ml_gradient_descent.vtt",
+      "keyframes": [
+        "assets/screenshots/phase_c/video_ml_gradient_descent_s1_title_intro.png",
+        "assets/screenshots/phase_c/video_ml_gradient_descent_s2_concept_definition.png",
+        "assets/screenshots/phase_c/video_ml_gradient_descent_s3_equation_derivation.png",
+        "assets/screenshots/phase_c/video_ml_gradient_descent_s4_math_plot.png"
+      ],
+      "qa_passed": true,
+      "qa_issues": [],
+      "scene_count": 4,
+      "distinct_scene_types": [
+        "concept_definition",
+        "equation_derivation",
+        "math_plot",
+        "title_intro"
+      ],
+      "blank_frames": 0,
+      "overflow_frames": 0,
+      "av_delta_s": 0.079,
+      "silence_ratio": 0.0,
+      "caption_cues": 4,
+      "tts_model": "gemini-3.1-flash-tts-preview",
+      "chapters": [
+        {
+          "scene_id": "scene_1",
+          "scene_type": "title_intro",
+          "title": "Introduction",
+          "start_seconds": 0.0,
+          "end_seconds": 16.21
+        },
+        {
+          "scene_id": "scene_2",
+          "scene_type": "concept_definition",
+          "title": "Core Concept",
+          "start_seconds": 16.21,
+          "end_seconds": 30.34
+        },
+        {
+          "scene_id": "scene_3",
+          "scene_type": "equation_derivation",
+          "title": "Mathematical Formulation",
+          "start_seconds": 30.34,
+          "end_seconds": 45.35
+        },
+        {
+          "scene_id": "scene_4",
+          "scene_type": "math_plot",
+          "title": "Visualizing Convergence",
+          "start_seconds": 45.35,
+          "end_seconds": 59.31
+        }
+      ],
+      "katex_remuxed_zero_tts_cost": true
+    },
+    {
+      "slug": "prog_decorators",
+      "topic": "Python Decorators",
+      "theme": "editorial_warm",
+      "ok": false,
+      "mode": "storyboard_keyframes_only_tts_quota",
+      "error": "SpeechSynthesisError: Speech synthesis failed (ClientError).",
+      "keyframes": [
+        "assets/screenshots/phase_c/video_prog_decorators_s1_title_intro.png",
+        "assets/screenshots/phase_c/video_prog_decorators_s2_concept_definition.png",
+        "assets/screenshots/phase_c/video_prog_decorators_s3_code_walkthrough.png",
+        "assets/screenshots/phase_c/video_prog_decorators_s4_summary_takeaways.png"
+      ],
+      "scene_count": 4,
+      "distinct_scene_types": [
+        "code_walkthrough",
+        "concept_definition",
+        "summary_takeaways",
+        "title_intro"
+      ],
+      "blank_frames": 0,
+      "overflow_frames": 0
+    }
+  ],
+  "podcasts": [
+    {
+      "slug": "bayes_theorem_clean",
+      "ok": true,
+      "elapsed_s": 47.09,
+      "episode_title": "Why a 90% Accurate Test Can Still Mean 9%",
+      "duration_seconds": 53.68,
+      "mp3_bytes": 860204,
+      "mp3_rel_path": "server/media/eval_phase_c/podcast_bayes_theorem_clean.mp3",
+      "chapter_count": 3,
+      "turn_count": 6,
+      "word_count": 129,
+      "tts_model": "gemini-3.8-flash-tts",
+      "voices": [
+        "Kore",
+        "Puck"
+      ],
+      "prefix_leak_removed": true,
+      "chapters": [
+        {
+          "title": "Hook & Objective",
+          "start_seconds": 0.0,
+          "end_seconds": 19.13
+        },
+        {
+          "title": "Worked Example",
+          "start_seconds": 19.13,
+          "end_seconds": 35.64
+        },
+        {
+          "title": "Takeaway & Reflection",
+          "start_seconds": 35.64,
+          "end_seconds": 53.68
+        }
+      ],
+      "transcript": [
+        {
+          "index": 0,
+          "speaker": "Alex",
+          "voice": "Puck",
+          "chapter_title": "Hook & Objective",
+          "text": "Imagine a rare disease affects just one percent of people, and a test is ninety percent accurate. If I test positive, surely my risk is ninety percent?",
+          "start_seconds": 0.0,
+          "end_seconds": 9.3,
+          "duration_seconds": 9.3,
+          "cache_hit": false
+        },
+        {
+          "index": 1,
+          "speaker": "Dr. Maya",
+          "voice": "Kore",
+          "chapter_title": "Hook & Objective",
+          "text": "That is the classic base-rate fallacy. The true probability is only about nine percent, and Bayes theorem shows exactly why.",
+          "start_seconds": 9.65,
+          "end_seconds": 18.38,
+          "duration_seconds": 8.73,
+          "cache_hit": false
+        },
+        {
+          "index": 2,
+          "speaker": "Alex",
+          "voice": "Puck",
+          "chapter_title": "Worked Example",
+          "text": "Wait, walk me through one thousand people so I can picture the numbers.",
+          "start_seconds": 19.13,
+          "end_seconds": 23.55,
+          "duration_seconds": 4.42,
+          "cache_hit": false
+        },
+        {
+          "index": 3,
+          "speaker": "Dr. Maya",
+          "voice": "Kore",
+          "chapter_title": "Worked Example",
+          "text": "Ten people actually have the disease, and nine test positive. Nine hundred ninety are healthy, and with a nine percent false positive rate, eighty-nine test positive anyway.",
+          "start_seconds": 23.9,
+          "end_seconds": 34.89,
+          "duration_seconds": 10.99,
+          "cache_hit": false
+        },
+        {
+          "index": 4,
+          "speaker": "Alex",
+          "voice": "Puck",
+          "chapter_title": "Takeaway & Reflection",
+          "text": "So out of ninety-eight positive tests, only nine are real! That means nine divided by ninety-eight is about nine point two percent.",
+          "start_seconds": 35.64,
+          "end_seconds": 45.68,
+          "duration_seconds": 10.04,
+          "cache_hit": false
+        },
+        {
+          "index": 5,
+          "speaker": "Dr. Maya",
+          "voice": "Kore",
+          "chapter_title": "Takeaway & Reflection",
+          "text": "Exactly. Next time you read any screening or fraud alert, ask yourself: what was the base rate before the test?",
+          "start_seconds": 46.03,
+          "end_seconds": 53.68,
+          "duration_seconds": 7.65,
+          "cache_hit": false
+        }
+      ]
+    }
+  ],
+  "coding_benchmark": [
+    {
+      "course": "Linear Algebra",
+      "topic": "Euclidean L2 Norm",
+      "ok": true,
+      "elapsed_s": 4.36,
+      "title": "Compute Euclidean L2 Norm",
+      "difficulty": "easy",
+      "oracle_key": "l2_norm",
+      "verification_status": "oracle_verified",
+      "is_verified": true,
+      "attempts": 1,
+      "visible_tests": 3,
+      "hidden_tests": 3,
+      "hints_count": 3,
+      "examples_count": 2,
+      "notes": "Verified against independent deterministic oracle `l2_norm` across 6 tests + static AST checks. Authoritative learner execution remains disabled until the Docker sandbox daemon is available."
+    },
+    {
+      "course": "Probability",
+      "topic": "Bayes Posterior Probability",
+      "ok": true,
+      "elapsed_s": 3.86,
+      "title": "Calculate Bayes Posterior Probability",
+      "difficulty": "easy",
+      "oracle_key": "bayes_posterior",
+      "verification_status": "oracle_verified",
+      "is_verified": true,
+      "attempts": 1,
+      "visible_tests": 3,
+      "hidden_tests": 3,
+      "hints_count": 3,
+      "examples_count": 2,
+      "notes": "Verified against independent deterministic oracle `bayes_posterior` across 6 tests + static AST checks. Authoritative learner execution remains disabled until the Docker sandbox daemon is available."
+    },
+    {
+      "course": "Algorithms",
+      "topic": "Balanced Brackets",
+      "ok": true,
+      "elapsed_s": 3.55,
+      "title": "Balanced Brackets Validator",
+      "difficulty": "easy",
+      "oracle_key": "balanced_brackets",
+      "verification_status": "oracle_verified",
+      "is_verified": true,
+      "attempts": 1,
+      "visible_tests": 3,
+      "hidden_tests": 3,
+      "hints_count": 3,
+      "examples_count": 2,
+      "notes": "Verified against independent deterministic oracle `balanced_brackets` across 6 tests + static AST checks. Authoritative learner execution remains disabled until the Docker sandbox daemon is available."
+    },
+    {
+      "course": "Algorithms",
+      "topic": "Nth Fibonacci Number",
+      "ok": true,
+      "elapsed_s": 3.45,
+      "title": "Compute the Nth Fibonacci Number",
+      "difficulty": "easy",
+      "oracle_key": "fibonacci",
+      "verification_status": "oracle_verified",
+      "is_verified": true,
+      "attempts": 1,
+      "visible_tests": 3,
+      "hidden_tests": 3,
+      "hints_count": 2,
+      "examples_count": 2,
+      "notes": "Verified against independent deterministic oracle `fibonacci` across 6 tests + static AST checks. Authoritative learner execution remains disabled until the Docker sandbox daemon is available."
+    },
+    {
+      "course": "Number Theory",
+      "topic": "Primality Test",
+      "ok": true,
+      "elapsed_s": 3.25,
+      "title": "Primality Test",
+      "difficulty": "easy",
+      "oracle_key": "is_prime",
+      "verification_status": "oracle_verified",
+      "is_verified": true,
+      "attempts": 1,
+      "visible_tests": 3,
+      "hidden_tests": 3,
+      "hints_count": 3,
+      "examples_count": 2,
+      "notes": "Verified against independent deterministic oracle `is_prime` across 6 tests + static AST checks. Authoritative learner execution remains disabled until the Docker sandbox daemon is available."
+    },
+    {
+      "course": "Machine Learning",
+      "topic": "OLS Regression Slope",
+      "ok": true,
+      "elapsed_s": 10.07,
+      "title": "Ordinary Least Squares Slope",
+      "difficulty": "easy",
+      "oracle_key": "ols_slope",
+      "verification_status": "oracle_verified",
+      "is_verified": true,
+      "attempts": 2,
+      "visible_tests": 3,
+      "hidden_tests": 3,
+      "hints_count": 4,
+      "examples_count": 2,
+      "notes": "Verified against independent deterministic oracle `ols_slope` across 6 tests + static AST checks. Authoritative learner execution remains disabled until the Docker sandbox daemon is available."
+    }
+  ],
+  "token_usage_summary": {
+    "video_generation:gemini-3.5-flash-lite": {
+      "calls": 4,
+      "input_tokens": 2785,
+      "output_tokens": 4326,
+      "estimated_calls": 0
+    },
+    "tts:gemini-3.1-flash-tts-preview": {
+      "calls": 10,
+      "input_tokens": 333,
+      "output_tokens": 3036,
+      "estimated_calls": 0
+    },
+    "tts:gemini-3.8-flash-tts": {
+      "calls": 12,
+      "input_tokens": 340,
+      "output_tokens": 2776,
+      "estimated_calls": 0
+    }
+  }
+}
