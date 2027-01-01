@@ -216,6 +216,7 @@ video_plan.json
 
 /docs/*
 !/docs/REMEDIATION_REPORT.md
+!/docs/PRODUCT_QUALITY_AND_ARCHITECTURE_AUDIT.md
 /documentations
 .vercel
 .env
