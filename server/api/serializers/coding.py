@@ -15,8 +15,9 @@ class CodingProblemSerializer(serializers.ModelSerializer):
     class Meta:
         model = CodingProblem
         fields = (
-            'id', 'course', 'module', 'lesson', 'title', 'problem_statement',
-            'starter_code', 'language', 'difficulty', 'constraints', 'hints',
+            'id', 'course', 'module', 'lesson', 'concept_slug', 'title', 'problem_statement',
+            'starter_code', 'explanation', 'examples', 'oracle_key', 'floating_point_tolerance',
+            'language', 'difficulty', 'constraints', 'hints',
             'is_generated', 'is_verified', 'verification_status', 'verification_notes',
             'generation_provider', 'generation_model',
             'created_at', 'updated_at', 'test_cases',

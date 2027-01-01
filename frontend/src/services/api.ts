@@ -773,6 +773,10 @@ export const codingAPI = {
     const response = await api.get<CodeSubmission>(`/coding/submissions/${submissionId}/result/`);
     return response.data;
   },
+  getSubmissionHistory: async (problemId: string | number): Promise<{ submissions: CodeSubmission[] }> => {
+    const response = await api.get<{ submissions: CodeSubmission[] }>(`/coding/problems/${problemId}/submissions/`);
+    return response.data;
+  },
   generateSampleCode: async (data: {
     enrollment_id: string | number;
     module_id: string | number;
@@ -826,10 +830,31 @@ export const podcastAPI = {
     instruction?: string;
     person1?: string;
     person2?: string;
+    voice1?: string;
+    voice2?: string;
+    length_mode?: 'concise' | 'standard';
     lesson_id?: string | number;
     topic_name?: string;
     enrollment_id?: string | number;
-  }): Promise<{ audio_url: string; duration_seconds?: number; review_status?: string; message: string }> => {
+  }): Promise<{
+    resource_id?: number | null;
+    audio_url: string;
+    episode_title?: string;
+    summary?: string;
+    key_takeaways?: string[];
+    chapters?: Array<{ title: string; start_seconds: number; end_seconds?: number }>;
+    transcript?: Array<{ index?: number; speaker: string; voice?: string; chapter_title?: string; text: string; start_seconds: number; end_seconds: number }>;
+    person1?: string;
+    person2?: string;
+    voice1?: string;
+    voice2?: string;
+    word_count?: number;
+    turn_count?: number;
+    duration_seconds?: number;
+    review_status?: string;
+    tts_model?: string;
+    message: string;
+  }> => {
     const response = await api.post('/podcast/generate/', data, { timeout: AI_REQUEST_TIMEOUT_MS });
     return response.data;
   },

@@ -309,21 +309,32 @@ export interface CodingTestCase {
   order: number;
 }
 
+export interface CodingExample {
+  input_data: string;
+  output_data: string;
+  explanation?: string;
+}
+
 export interface CodingProblem {
   id: number;
   course: number;
   module?: number | null;
   lesson?: number | null;
+  concept_slug?: string;
   title: string;
   problem_statement: string;
   starter_code: string;
+  explanation?: string;
+  examples?: CodingExample[];
+  oracle_key?: string;
+  floating_point_tolerance?: number;
   language: 'python';
   difficulty: 'easy' | 'intermediate' | 'difficult';
   constraints: Record<string, any>;
   hints: string[];
   is_generated: boolean;
   is_verified?: boolean;
-  verification_status?: 'draft' | 'unverified' | 'verified' | 'invalid';
+  verification_status?: 'draft' | 'unverified' | 'static_checked' | 'oracle_verified' | 'verified' | 'invalid';
   verification_notes?: string;
   generation_provider?: string;
   generation_model: string;

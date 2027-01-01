@@ -13,8 +13,11 @@ from api.models import (
     CodingTestCase,
     Enrollment,
     Lesson,
+    MasteryEvidence,
     Resource,
 )
+from api.services.concept_service import resolve_or_create_concept
+from api.services.mastery_service import record_mastery_evidence
 from api.serializers import (
     CodeExecutionTaskSerializer,
     CodeSubmissionSerializer,
@@ -78,14 +81,28 @@ class GenerateCodingProblemView(APIView):
         except Exception as exc:
             return ai_error_response(exc)
 
+        primary_concept = None
+        if gen.concept_tag:
+            primary_concept = resolve_or_create_concept(
+                gen.concept_tag,
+                domain=enrollment.course.category or 'programming',
+                difficulty='intermediate' if gen.difficulty == 'intermediate' else ('beginner' if gen.difficulty == 'easy' else 'advanced'),
+            )
+
         problem = CodingProblem.objects.create(
             course=enrollment.course,
             module=module,
             lesson=lesson,
+            primary_concept=primary_concept,
+            concept_slug=primary_concept.slug if primary_concept else '',
             title=gen.title,
             problem_statement=gen.problem_statement,
             starter_code=gen.starter_code,
             reference_solution=gen.reference_solution,
+            explanation=gen.explanation,
+            examples=gen.examples,
+            oracle_key=gen.oracle_key,
+            floating_point_tolerance=gen.floating_point_tolerance,
             language='python',
             difficulty=gen.difficulty,
             constraints=gen.constraints,
@@ -240,6 +257,25 @@ class CreateCodeSubmissionView(APIView):
         task.completed_at = timezone.now()
         task.save()
 
+        # Mastery integration (Phase C): ONLY authoritative Docker-sandbox-verified runs may award mastery!
+        if problem.primary_concept is not None and problem.verification_status == CodingProblem.VerificationStatus.VERIFIED:
+            outcome = (
+                MasteryEvidence.Outcome.CORRECT
+                if result['score_percent'] >= 80.0
+                else MasteryEvidence.Outcome.INCORRECT
+            )
+            record_mastery_evidence(
+                user=request.user,
+                concept=problem.primary_concept,
+                source_type=MasteryEvidence.SourceType.TOPIC_QUIZ,
+                outcome=outcome,
+                difficulty='beginner' if problem.difficulty == 'easy' else ('advanced' if problem.difficulty == 'difficult' else 'intermediate'),
+                enrollment=enrollment,
+                lesson=problem.lesson,
+                idempotency_key=f'code_sub:{submission.id}',
+                metadata={'problem_id': problem.id, 'score_percent': result['score_percent']},
+            )
+
         ActivityLog.objects.create(
             user=request.user,
             activity_type=ActivityLog.ActivityType.CODING_SUBMITTED,
@@ -254,6 +290,16 @@ class CreateCodeSubmissionView(APIView):
             },
             status=status.HTTP_201_CREATED,
         )
+
+
+class CodingProblemSubmissionsView(APIView):
+    """Returns authenticated learner's submission history for a coding problem."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request, problem_id):
+        qs = CodeSubmission.objects.filter(problem_id=problem_id, user=request.user).order_by('-submitted_at')[:20]
+        return Response({'submissions': CodeSubmissionSerializer(qs, many=True).data})
 
 
 class CodeExecutionTaskStatusView(APIView):
