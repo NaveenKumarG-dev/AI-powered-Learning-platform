@@ -1,0 +1,195 @@
+{
+  "console_errors": [
+    "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "console_warnings": [],
+  "failed_requests": [
+    {
+      "url": "http://127.0.0.1:5173/api/dashboard/",
+      "status": 401
+    },
+    {
+      "url": "http://127.0.0.1:5173/api/users/me/",
+      "status": 401
+    },
+    {
+      "url": "http://127.0.0.1:5173/api/dashboard/",
+      "status": 401
+    },
+    {
+      "url": "http://127.0.0.1:5173/api/dashboard/",
+      "status": 401
+    },
+    {
+      "url": "http://127.0.0.1:5173/api/user-achievements/",
+      "status": 401
+    },
+    {
+      "url": "http://127.0.0.1:5173/api/module-progress/",
+      "status": 401
+    },
+    {
+      "url": "http://127.0.0.1:5173/api/mastery/profile/",
+      "status": 401
+    },
+    {
+      "url": "http://127.0.0.1:5173/api/enrollments/?status=active",
+      "status": 401
+    },
+    {
+      "url": "http://127.0.0.1:5173/api/dashboard/",
+      "status": 401
+    },
+    {
+      "url": "http://127.0.0.1:5173/api/dashboard/",
+      "status": 401
+    },
+    {
+      "url": "http://127.0.0.1:5173/api/user-achievements/",
+      "status": 401
+    }
+  ],
+  "checks": {
+    "unauth_redirects_to_login": true,
+    "login_toggle_has_aria_label": false,
+    "login_email_input_type": "text",
+    "login_html_lang": "en",
+    "login_inputs_labeled": true,
+    "login_ok": true,
+    "page_title": "Personalized Learning Platform UI",
+    "login_password_toggle_aria": false,
+    "legacy_redirects": {
+      "/course-entry": true,
+      "/learning-preference": true,
+      "/assessment": true,
+      "/learning-path": true,
+      "/final-quiz": true
+    },
+    "popular_has_non_cs": true,
+    "popular_has_0_modules_bug": false,
+    "popular_personalized_label": true,
+    "learner_blocked_from_admin": true,
+    "settings_bio_persisted": true,
+    "podcast_has_sidebar": true,
+    "podcast_exposes_4_formats": false,
+    "staff_admin_loaded": false,
+    "schema_unauth_blocked": true,
+    "schema_unauth_status": 401,
+    "schema_learner_status": 403,
+    "schema_staff_status": 200,
+    "courses_404_status": 404
+  },
+  "overflows": {
+    "desktop_1366": {
+      "/dashboard": {
+        "scrollWidth": 1366,
+        "innerWidth": 1366,
+        "overflow": false,
+        "url": "http://127.0.0.1:5173/dashboard"
+      },
+      "/courses/popular": {
+        "scrollWidth": 1366,
+        "innerWidth": 1366,
+        "overflow": false,
+        "url": "http://127.0.0.1:5173/courses/popular"
+      },
+      "/progress": {
+        "scrollWidth": 1366,
+        "innerWidth": 1366,
+        "overflow": false,
+        "url": "http://127.0.0.1:5173/progress"
+      },
+      "/modules": {
+        "scrollWidth": 1366,
+        "innerWidth": 1366,
+        "overflow": false,
+        "url": "http://127.0.0.1:5173/modules"
+      },
+      "/settings": {
+        "scrollWidth": 1366,
+        "innerWidth": 1366,
+        "overflow": false,
+        "url": "http://127.0.0.1:5173/settings"
+      },
+      "/podcast": {
+        "scrollWidth": 1366,
+        "innerWidth": 1366,
+        "overflow": false,
+        "url": "http://127.0.0.1:5173/podcast"
+      }
+    },
+    "mobile_390": {
+      "/dashboard": {
+        "scrollWidth": 390,
+        "innerWidth": 390,
+        "overflow": false,
+        "url": "http://127.0.0.1:5173/dashboard"
+      },
+      "/courses/popular": {
+        "scrollWidth": 390,
+        "innerWidth": 390,
+        "overflow": false,
+        "url": "http://127.0.0.1:5173/courses/popular"
+      },
+      "/progress": {
+        "scrollWidth": 390,
+        "innerWidth": 390,
+        "overflow": false,
+        "url": "http://127.0.0.1:5173/progress"
+      },
+      "/modules": {
+        "scrollWidth": 390,
+        "innerWidth": 390,
+        "overflow": false,
+        "url": "http://127.0.0.1:5173/modules"
+      },
+      "/settings": {
+        "scrollWidth": 390,
+        "innerWidth": 390,
+        "overflow": false,
+        "url": "http://127.0.0.1:5173/settings"
+      },
+      "/podcast": {
+        "scrollWidth": 390,
+        "innerWidth": 390,
+        "overflow": false,
+        "url": "http://127.0.0.1:5173/podcast"
+      }
+    },
+    "admin_desktop_1366": {
+      "scrollWidth": 1366,
+      "innerWidth": 1366,
+      "overflow": false
+    },
+    "admin_mobile_390": {
+      "scrollWidth": 390,
+      "innerWidth": 390,
+      "overflow": false
+    }
+  },
+  "timings_ms": {
+    "login_redirect": 957,
+    "login_to_dashboard": 1168
+  },
+  "health_ready": {
+    "status": "ready",
+    "database": "ok",
+    "ai_provider": "google_gemini",
+    "ai_configured": true,
+    "code_runner_enabled": false,
+    "prompt_version": "2.0.0",
+    "expected_prompt_version": "3.0.0",
+    "prompt_version_drift": true
+  }
+}
