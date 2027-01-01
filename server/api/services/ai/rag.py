@@ -132,8 +132,19 @@ def index_lesson_content(lesson, *, user=None) -> int:
     return len(to_embed_texts)
 
 
-def cosine_rank(query_vector: list[float], candidates: list[Any], *, top_k: int = DEFAULT_TOP_K) -> list[RetrievedChunk]:
-    """Vectorized cosine similarity ranking with numpy."""
+def cosine_rank(
+    query_vector: list[float],
+    candidates: list[Any],
+    *,
+    top_k: int = DEFAULT_TOP_K,
+    preferred_lesson_id: int | None = None,
+    current_lesson_boost: float = 0.0,
+) -> list[RetrievedChunk]:
+    """Vectorized cosine similarity ranking with optional current-lesson relevance boost.
+
+    The boost affects ranking order only; reported ``score`` remains the raw cosine similarity
+    so UI citation badges remain truthful and comparable.
+    """
     if not candidates or not query_vector:
         return []
 
@@ -149,13 +160,19 @@ def cosine_rank(query_vector: list[float], candidates: list[Any], *, top_k: int 
     mat = np.asarray([c.embedding for c in valid], dtype=np.float32)
     norms = np.linalg.norm(mat, axis=1)
     denom = np.where(norms == 0.0, 1e-12, norms * q_norm)
-    scores = (mat @ q) / denom
+    raw_scores = (mat @ q) / denom
 
-    order = np.argsort(-scores)[:top_k]
+    rank_scores = raw_scores.copy()
+    if preferred_lesson_id is not None and current_lesson_boost > 0.0:
+        for i, c in enumerate(valid):
+            if c.lesson_id == preferred_lesson_id:
+                rank_scores[i] += current_lesson_boost
+
+    order = np.argsort(-rank_scores)[:top_k]
     ranked: list[RetrievedChunk] = []
     for i in order:
-        score = float(scores[i])
-        if score < MIN_SIMILARITY:
+        raw_score = float(raw_scores[i])
+        if raw_score < MIN_SIMILARITY:
             continue
         c = valid[int(i)]
         ranked.append(
@@ -164,7 +181,7 @@ def cosine_rank(query_vector: list[float], candidates: list[Any], *, top_k: int 
                 lesson_id=c.lesson_id,
                 topic_name=c.topic_name,
                 content=c.content,
-                score=round(score, 4),
+                score=round(raw_score, 4),
                 chunk_index=c.chunk_index,
             )
         )
@@ -177,28 +194,51 @@ def retrieve_relevant_chunks(
     enrollment,
     lesson=None,
     top_k: int = DEFAULT_TOP_K,
+    scope: str = 'course',
+    current_lesson_boost: float | None = None,
 ) -> list[RetrievedChunk]:
-    """Access-filtered vector retrieval strictly scoped to the learner's enrollment."""
+    """Access-filtered vector retrieval strictly scoped to the learner's enrolled course.
+
+    Phase A (PQA-08): Defaults to ``scope='course'`` with a modest current-lesson relevance
+    boost so cross-lesson synthesis queries succeed without leaking unrelated courses.
+    """
+    from django.conf import settings
+
     from api.models import DocumentChunk
 
     cfg = get_gemini_config()
+    if lesson is not None and (lesson.content or '').strip():
+        # Ensure current lesson is indexed even during course-wide retrieval.
+        has_lesson_chunks = DocumentChunk.objects.filter(
+            lesson_id=lesson.id, embedding_model=cfg.embedding_model,
+        ).exists()
+        if not has_lesson_chunks:
+            index_lesson_content(lesson, user=enrollment.user)
+
     qs = DocumentChunk.objects.filter(
         course_id=enrollment.course_id,
         embedding_model=cfg.embedding_model,
     )
-    if lesson is not None:
+    if scope == 'lesson' and lesson is not None:
         qs = qs.filter(lesson_id=lesson.id)
 
     candidates = list(qs)
-    if not candidates and lesson is not None and (lesson.content or '').strip():
-        index_lesson_content(lesson, user=enrollment.user)
-        candidates = list(qs)
-
     if not candidates:
         return []
 
+    boost = (
+        float(getattr(settings, 'RAG_CURRENT_LESSON_BOOST', 0.05))
+        if current_lesson_boost is None
+        else float(current_lesson_boost)
+    )
     query_vec = get_embeddings(model=cfg.embedding_model).embed_query(query)
-    return cosine_rank(query_vec, candidates, top_k=top_k)
+    return cosine_rank(
+        query_vec,
+        candidates,
+        top_k=top_k,
+        preferred_lesson_id=lesson.id if (scope == 'course' and lesson is not None) else None,
+        current_lesson_boost=boost,
+    )
 
 
 def answer_with_rag(
@@ -210,14 +250,16 @@ def answer_with_rag(
     chat_history: list[dict[str, str]],
     user=None,
     top_k: int = DEFAULT_TOP_K,
+    scope: str = 'course',
 ) -> dict[str, Any]:
-    """Execute full RAG pipeline: quota check -> retrieve -> format sources -> Gemini grounded answer -> citations."""
+    """Execute full RAG pipeline: quota check -> course-wide boosted retrieve -> grounded answer."""
     enforce_daily_token_quota(user)
     chunks = retrieve_relevant_chunks(
         query=question,
         enrollment=enrollment,
         lesson=lesson,
         top_k=top_k,
+        scope=scope,
     )
 
     if not chunks:

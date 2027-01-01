@@ -4,7 +4,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-DONT_KNOW_OPTION = "I don't know about this course"
+DONT_KNOW_OPTION = "I'm not sure"
+LEGACY_DONT_KNOW_OPTION = "I don't know about this course"
 
 
 # ---------------------------------------------------------------------------
@@ -48,15 +49,18 @@ class PreAssessmentQuestion(BaseModel):
 
     @model_validator(mode='after')
     def normalize_options_preserving_answer(self) -> 'PreAssessmentQuestion':
-        """Place 'I don't know' at index 3 WITHOUT corrupting correct_answer_index."""
+        """Place 'I'm not sure' at index 3 WITHOUT corrupting correct_answer_index."""
         cleaned = [str(opt).strip() for opt in self.options if str(opt).strip()]
         if self.correct_answer_index >= len(cleaned):
             raise ValueError('correct_answer_index is out of bounds for options')
         correct_text = cleaned[self.correct_answer_index]
-        if correct_text == DONT_KNOW_OPTION:
-            raise ValueError("correct_answer_index cannot point to the 'I don't know' option")
+        if correct_text in (DONT_KNOW_OPTION, LEGACY_DONT_KNOW_OPTION):
+            raise ValueError("correct_answer_index cannot point to the uncertainty option")
 
-        regular = [opt for opt in cleaned if opt != DONT_KNOW_OPTION]
+        regular = [
+            opt for opt in cleaned
+            if opt not in (DONT_KNOW_OPTION, LEGACY_DONT_KNOW_OPTION)
+        ]
         # Ensure correct_text stays in the first 3 regular options
         if correct_text not in regular[:3]:
             regular = [correct_text] + [o for o in regular if o != correct_text]
@@ -81,6 +85,11 @@ class AssessmentResult(BaseModel):
     incorrect_answers: int
     dont_know_answers: int
     knowledge_percentage: float
+    raw_answered_percentage: float = 0.0
+    weighted_score_percentage: float = 0.0
+    diagnosis_confidence: Literal['low', 'moderate', 'high'] = 'moderate'
+    contradiction_detected: bool = False
+    scoring_method: str = 'difficulty_weighted_v1'
     knowledge_level: Literal['None', 'Basic', 'Intermediate', 'Advanced']
     known_topics: list[str] = Field(default_factory=list)
     weak_topics: list[str] = Field(default_factory=list)
@@ -112,6 +121,7 @@ class SyllabusModuleSchema(BaseModel):
     module_name: str
     module_description: str
     difficulty_level: Literal['beginner', 'intermediate', 'advanced'] = 'beginner'
+    estimated_duration_minutes: int = 0
     topics: list[SyllabusTopicSchema]
 
     @model_validator(mode='after')
@@ -121,6 +131,7 @@ class SyllabusModuleSchema(BaseModel):
         if not self.topics:
             raise ValueError('Each module must contain at least one topic.')
         self.topics = self.topics[:8]
+        self.estimated_duration_minutes = sum(t.estimated_duration_minutes for t in self.topics)
         return self
 
 
@@ -129,6 +140,8 @@ class SyllabusSchema(BaseModel):
     course_objective: str
     study_method: str
     difficulty_level: Literal['Beginner', 'Intermediate', 'Advanced', 'beginner', 'intermediate', 'advanced'] = 'beginner'
+    catalog_difficulty: str = ''
+    diagnosed_level: str = ''
     total_modules: int = 1
     total_estimated_hours: float = 1.0
     modules: list[SyllabusModuleSchema]
@@ -215,9 +228,17 @@ class DynamicScriptOutput(BaseModel):
 # ---------------------------------------------------------------------------
 
 class CodingTestCaseOutput(BaseModel):
-    input_data: str = Field(..., max_length=2000)
-    expected_output: str = Field(..., max_length=2000)
-    explanation: str = Field(default='', max_length=400)
+    input_data: str
+    expected_output: str
+    explanation: str = ''
+
+    @model_validator(mode='after')
+    def clamp_test_case(self) -> 'CodingTestCaseOutput':
+        self.input_data = str(self.input_data)[:2000]
+        self.expected_output = str(self.expected_output)[:2000]
+        # Avoid OutputParserException when Gemini writes verbose reasoning inside explanation.
+        self.explanation = str(self.explanation).strip()[:600]
+        return self
 
 
 class CodingProblemOutput(BaseModel):

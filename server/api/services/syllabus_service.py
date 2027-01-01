@@ -1,7 +1,9 @@
-"""Two-layer personalized syllabus generation via LangChain + Google Gemini."""
+"""Two-layer personalized syllabus generation via LangChain + Google Gemini (Phase A: PQA-07, PQA-13)."""
 
 import logging
 from typing import Any
+
+from django.conf import settings
 
 from api.services.ai import get_gemini_config, invoke_structured
 from api.services.ai.prompts import SYLLABUS_PROMPT
@@ -34,17 +36,33 @@ class StudyMethodPreferences:
         )
 
 
+def _map_diagnosed_level_to_difficulty(assessment_result: dict[str, Any] | None, catalog_difficulty: str) -> str:
+    """Keep diagnosed learner difficulty distinct from catalog difficulty (fixes PQA-13 clobber bug)."""
+    if not assessment_result:
+        return (catalog_difficulty or 'beginner').strip().lower()
+    raw = str(assessment_result.get('knowledge_level') or 'None').strip().lower()
+    return {
+        'none': 'beginner',
+        'basic': 'beginner',
+        'beginner': 'beginner',
+        'intermediate': 'intermediate',
+        'advanced': 'advanced',
+    }.get(raw, 'beginner')
+
+
 def _build_knowledge_adaptation(assessment_result: dict[str, Any] | None) -> str:
     if not assessment_result:
         return 'No diagnostic assessment provided; assume beginner-to-intermediate progression.'
 
     level = assessment_result.get('knowledge_level', 'None')
-    pct = float(assessment_result.get('knowledge_percentage', 0.0))
+    pct = float(assessment_result.get('weighted_score_percentage', assessment_result.get('knowledge_percentage', 0.0)))
+    conf = assessment_result.get('diagnosis_confidence', '')
     known = ', '.join(assessment_result.get('known_topics', [])[:10])
     weak = ', '.join(assessment_result.get('weak_topics', [])[:10])
     unknown = ', '.join(assessment_result.get('unknown_topics', [])[:10])
 
-    parts = [f'Diagnosed level: {level} ({pct:.1f}% accuracy on answered items).']
+    conf_str = f', confidence={conf}' if conf else ''
+    parts = [f'Diagnosed learner level: {level} ({pct:.1f}% difficulty-weighted score{conf_str}).']
     if known:
         parts.append(f'Already known (keep concise): {known}.')
     if weak:
@@ -72,6 +90,8 @@ class SyllabusGenerator:
         cfg = get_gemini_config()
         study_addition = StudyMethodPreferences.get_prompt_addition(study_method, custom_study_method)
         adaptation = _build_knowledge_adaptation(assessment_result)
+        target_difficulty = _map_diagnosed_level_to_difficulty(assessment_result, difficulty)
+        max_out = int(getattr(settings, 'AI_SYLLABUS_MAX_OUTPUT_TOKENS', 8192))
 
         def _generate(retry_feedback: str) -> SyllabusSchema:
             syllabus, _ = invoke_structured(
@@ -88,19 +108,40 @@ class SyllabusGenerator:
                 activity_type='syllabus',
                 user=user,
                 temperature=0.25,
-                max_output_tokens=4096,
+                max_output_tokens=max_out,
                 metadata={'course_name': course_name[:120], 'study_method': study_method},
             )
             syllabus.study_method = study_method
-            syllabus.difficulty_level = difficulty
+            # PQA-13: Preserve BOTH learner-adapted difficulty AND catalog difficulty instead of clobbering.
+            syllabus.catalog_difficulty = difficulty
+            syllabus.diagnosed_level = target_difficulty
+            syllabus.difficulty_level = target_difficulty
             return syllabus
+
+        def _serialize_for_review(s: SyllabusSchema) -> str:
+            lines = [
+                f'# {s.course_name}',
+                f'Objective: {s.course_objective}',
+                f'Study method: {s.study_method} | Target learner level: {s.diagnosed_level} | Catalog difficulty: {s.catalog_difficulty}',
+                f'Modules: {s.total_modules} | Estimated hours: {s.total_estimated_hours}',
+            ]
+            for i, m in enumerate(s.modules, start=1):
+                lines.append(
+                    f'\n## Module {i}: {m.module_name} ({m.difficulty_level}, {m.estimated_duration_minutes} min)'
+                )
+                lines.append(m.module_description)
+                for j, t in enumerate(m.topics, start=1):
+                    lines.append(
+                        f'- {i}.{j} {t.topic_name} ({t.estimated_duration_minutes} min): {t.short_description}'
+                    )
+            return '\n'.join(lines)
 
         return run_validated_workflow(
             generate_fn=_generate,
-            serialize_fn=lambda s: s.model_dump_json(indent=2),
+            serialize_fn=_serialize_for_review,
             topic=course_name,
             content_type='syllabus',
-            user_requirements=study_addition,
+            user_requirements=f'{study_addition}\nTarget learner level: {target_difficulty}'.strip(),
             user=user,
             max_retries=max_attempts or cfg.review_max_retries,
         )

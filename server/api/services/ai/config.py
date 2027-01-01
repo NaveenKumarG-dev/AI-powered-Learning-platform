@@ -32,5 +32,5 @@ def get_gemini_config() -> GeminiConfig:
         max_retries=int(getattr(settings, 'GEMINI_MAX_RETRIES', 2)),
         review_max_retries=int(getattr(settings, 'AI_CONTENT_REVIEW_MAX_RETRIES', 2)),
         daily_token_quota=int(getattr(settings, 'AI_DAILY_TOKEN_QUOTA_PER_USER', 250000)),
-        prompt_version=getattr(settings, 'AI_PROMPT_VERSION', '2.0.0'),
+        prompt_version=getattr(settings, 'AI_PROMPT_VERSION', '2.1.0'),
     )

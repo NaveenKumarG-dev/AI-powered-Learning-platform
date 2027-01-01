@@ -26,6 +26,8 @@ class GeneratedCodingProblem:
     generation_provider: str
     generation_model: str
     is_verified: bool
+    verification_status: str = 'unverified'
+    verification_notes: str = ''
 
 
 class CodeProblemService:
@@ -65,7 +67,9 @@ class CodeProblemService:
             for i, t in enumerate(output.hidden_tests, start=1)
         ]
 
-        is_verified = self._verify_in_sandbox(output.reference_solution, visible + hidden)
+        is_verified, verification_status, verification_notes = self._verify_in_sandbox(
+            output.reference_solution, visible + hidden
+        )
 
         return GeneratedCodingProblem(
             title=output.title,
@@ -80,14 +84,20 @@ class CodeProblemService:
             generation_provider=meta['provider'],
             generation_model=meta['model'],
             is_verified=is_verified,
+            verification_status=verification_status,
+            verification_notes=verification_notes,
         )
 
     @staticmethod
-    def _verify_in_sandbox(reference_solution: str, tests: list[dict[str, Any]]) -> bool:
+    def _verify_in_sandbox(reference_solution: str, tests: list[dict[str, Any]]) -> tuple[bool, str, str]:
         """Verify LLM reference solution passes generated tests when sandbox is enabled."""
         executor = get_code_execution_service()
         if not executor.is_available():
-            return False
+            return (
+                False,
+                'unverified',
+                'Unverified AI-generated practice exercise: automated test verification requires an isolated sandbox runner.',
+            )
         from types import SimpleNamespace
 
         case_objs = [
@@ -96,10 +106,20 @@ class CodeProblemService:
         ]
         try:
             res = executor.run_python_tests(reference_solution, case_objs)
-            return res['score_percent'] == 100.0
+            if res['score_percent'] == 100.0:
+                return (True, 'verified', 'Reference solution passed all automated tests in isolated sandbox.')
+            return (
+                False,
+                'invalid',
+                f"Reference solution passed only {res['passed_tests']}/{res['total_tests']} generated tests.",
+            )
         except (CodeRunnerDisabledError, Exception) as exc:
             logger.warning('Could not verify generated coding problem (%s)', exc.__class__.__name__)
-            return False
+            return (
+                False,
+                'unverified',
+                'Sandbox verification could not complete; treat expected outputs as unverified.',
+            )
 
 
 _service: CodeProblemService | None = None
