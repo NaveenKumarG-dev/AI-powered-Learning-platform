@@ -4,17 +4,28 @@ services:
     container_name: ai_learning_db
     restart: unless-stopped
     environment:
-      MYSQL_DATABASE: AI-Powered-Learning-Platform
-      MYSQL_ROOT_PASSWORD: rootpassword
-    ports:
-      - "3307:3306"
+      MYSQL_DATABASE: ${DB_NAME:-ai_learning_platform}
+      MYSQL_USER: ${DB_USER:-app_user}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in environment or .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in environment or .env}
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
     volumes:
       - mysql_data:/var/lib/mysql
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-prootpassword"]
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u$$MYSQL_USER -p$$MYSQL_PASSWORD || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: ai_learning_redis
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   server:
     build:
@@ -25,36 +36,71 @@ services:
     env_file:
       - server/.env
     environment:
+      DJANGO_ENV: ${DJANGO_ENV:-production}
       DB_HOST: db
       DB_PORT: 3306
-      DB_USER: root
-      DB_PASSWORD: rootpassword
-      DB_NAME: AI-Powered-Learning-Platform
+      DB_NAME: ${DB_NAME:-ai_learning_platform}
+      DB_USER: ${DB_USER:-app_user}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in environment or .env}
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      CODE_RUNNER_ENABLED: "false"
+      CODE_RUNNER_BACKEND: disabled
     depends_on:
       db:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     ports:
       - "8000:8000"
     volumes:
-      - ./server:/app/server
-    command: sh -c "python manage.py migrate && python manage.py runserver 0.0.0.0:8000"
+      - media_data:/app/server/media
+    command: sh -c "python manage.py migrate --noinput && gunicorn server.wsgi:application --bind 0.0.0.0:8000 --workers 3 --timeout 120"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health/')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  worker:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    container_name: ai_learning_worker
+    restart: unless-stopped
+    env_file:
+      - server/.env
+    environment:
+      DJANGO_ENV: ${DJANGO_ENV:-production}
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME:-ai_learning_platform}
+      DB_USER: ${DB_USER:-app_user}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in environment or .env}
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - media_data:/app/server/media
+    command: celery -A server worker --loglevel=info --concurrency=2
 
   frontend:
     build:
       context: .
       dockerfile: frontend/Dockerfile
+      args:
+        VITE_API_URL: ${VITE_API_URL:-/api}
     container_name: ai_learning_frontend
     restart: unless-stopped
     depends_on:
       - server
-    environment:
-      VITE_API_URL: http://localhost:8000/api
-      CHOKIDAR_USEPOLLING: "true"
     ports:
-      - "5173:5173"
-    volumes:
-      - ./frontend:/app
-      - /app/node_modules
+      - "5173:80"
 
 volumes:
   mysql_data:
+  media_data:
