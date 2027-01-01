@@ -1,5 +1,5 @@
 # Pinned runtime dependencies for AI-Powered Learning Platform (MySQL 8.x + LangChain + Google Gemini)
-Django==5.2.20
+Django==6.1.4
 djangorestframework==3.18.3
 drf-spectacular==0.29.0
 django-cors-headers==4.9.0
