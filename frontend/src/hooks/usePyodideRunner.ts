@@ -39,8 +39,8 @@ const INITIAL_STATE: PyodideRunState = {
   timedOut: false,
 };
 
-const HARD_TIMEOUT_MS = 12000; // Includes first-time Pyodide runtime load if cold; execution timeout kills loops.
-const WARM_TIMEOUT_MS = 5000;
+const COLD_LOAD_TIMEOUT_MS = 30000; // Cold WASM download + runtime init from pinned CDN
+const WARM_TIMEOUT_MS = 5000; // Strict execution timeout killing infinite loops once warm
 
 /**
  * React hook managing an isolated Pyodide Web Worker for browser-side Python practice.
@@ -102,7 +102,7 @@ export function usePyodideRunner() {
         statusMessage: isWarmRef.current ? 'Running in isolated browser worker...' : 'Loading Python runtime...',
       }));
 
-      const limit = isWarmRef.current ? WARM_TIMEOUT_MS : HARD_TIMEOUT_MS;
+      const limit = isWarmRef.current ? WARM_TIMEOUT_MS : COLD_LOAD_TIMEOUT_MS;
       timerRef.current = window.setTimeout(() => {
         terminateWorker();
         setState((prev) => ({
@@ -123,6 +123,18 @@ export function usePyodideRunner() {
         }
         if (data.type === 'ready') {
           isWarmRef.current = true;
+          clearTimer();
+          timerRef.current = window.setTimeout(() => {
+            terminateWorker();
+            setState((prev) => ({
+              ...prev,
+              running: false,
+              ready: false,
+              timedOut: true,
+              statusMessage: null,
+              error: `Execution terminated after ${WARM_TIMEOUT_MS / 1000}s (timeout or infinite loop).`,
+            }));
+          }, WARM_TIMEOUT_MS);
           setState((prev) => ({ ...prev, ready: true, statusMessage: 'Running Python...' }));
           return;
         }

@@ -17,25 +17,49 @@ async function ensurePyodide() {
   importScripts(`${PYODIDE_BASE}pyodide.js`);
   const instance = await self.loadPyodide({ indexURL: PYODIDE_BASE });
 
-  // Lock down networking APIs inside worker AFTER Pyodide runtime finishes loading.
+  // IND-05: Hardened prototype-chain lockdown AFTER Pyodide finishes loading.
+  // Locks own properties AND WorkerGlobalScope prototype descriptors as non-writable, non-configurable
+  // so `delete self.fetch` CANNOT restore native network APIs.
+  // NOTE: Pair with HTTP `Content-Security-Policy` headers in production; classic importScripts()
+  // does not support browser-native SRI (self-host Pyodide assets for full offline/integrity assurance).
   const blocked = () => {
     throw new Error('Network access is disabled inside the browser practice runner.');
   };
-  self.fetch = blocked;
-  self.XMLHttpRequest = function BlockedXHR() {
+  const blockedCtor = function BlockedNetworkAPI() {
     throw new Error('Network access is disabled inside the browser practice runner.');
   };
-  if (typeof self.WebSocket !== 'undefined') {
-    self.WebSocket = function BlockedWS() {
-      throw new Error('WebSocket access is disabled inside the browser practice runner.');
-    };
+  const lockProp = (target, prop, value) => {
+    try {
+      if (target && (prop in target)) {
+        Object.defineProperty(target, prop, {
+          value,
+          writable: false,
+          configurable: false,
+          enumerable: false,
+        });
+      }
+    } catch (_) {
+      // Some non-configurable browser internals cannot be redefined; continue walking prototypes.
+    }
+  };
+  const lockChain = (rootObj, prop, value) => {
+    let cur = rootObj;
+    while (cur && cur !== Object.prototype) {
+      if (Object.prototype.hasOwnProperty.call(cur, prop)) {
+        lockProp(cur, prop, value);
+      }
+      cur = Object.getPrototypeOf(cur);
+    }
+    lockProp(rootObj, prop, value);
+  };
+  lockChain(self, 'fetch', blocked);
+  lockChain(self, 'XMLHttpRequest', blockedCtor);
+  lockChain(self, 'WebSocket', blockedCtor);
+  lockChain(self, 'EventSource', blockedCtor);
+  lockChain(self, 'importScripts', blocked);
+  if (typeof self.navigator !== 'undefined') {
+    lockChain(self.navigator, 'sendBeacon', blocked);
   }
-  if (typeof self.EventSource !== 'undefined') {
-    self.EventSource = function BlockedES() {
-      throw new Error('EventSource access is disabled inside the browser practice runner.');
-    };
-  }
-  self.importScripts = blocked;
 
   pyodideReady = instance;
   self.postMessage({ type: 'ready' });
@@ -104,8 +128,10 @@ def __lp_match(exp, act, tol):
     a = (act or "").strip().replace("\\r\\n", "\\n")
     if e == a:
         return True
-    if e.lower() in ("true", "false") and a.lower() in ("true", "false"):
-        return e.lower() == a.lower()
+    bmap = {"true": True, "yes": True, "false": False, "no": False}
+    el, al = e.lower(), a.lower()
+    if el in bmap and al in bmap:
+        return bmap[el] == bmap[al]
     try:
         return math.isclose(float(e), float(a), rel_tol=tol, abs_tol=tol)
     except ValueError:

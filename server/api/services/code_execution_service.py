@@ -85,25 +85,40 @@ class CodeExecutionService:
         source_code: str,
         test_cases: list[Any],
         timeout_seconds: int | None = None,
+        tolerance: float = 1e-4,
     ) -> dict[str, Any]:
+        """Execute all test cases inside ONE hardened ephemeral container (IND-10)."""
+        from api.services.coding_verification_service import outputs_match
+
         self._ensure_ready()
         self._validate_source(source_code)
         timeout = int(timeout_seconds or getattr(settings, 'CODE_RUNNER_TIMEOUT_SECONDS', 5))
+        total_count = len(test_cases)
+        if total_count == 0:
+            return {
+                'score_percent': 0.0,
+                'passed_tests': 0,
+                'total_tests': 0,
+                'feedback': self._build_feedback(0.0, 0, 0),
+                'test_results': [],
+            }
+
+        batch_res = self._run_batch_in_docker(
+            source_code=source_code,
+            test_inputs=[str(case.input_data or '') for case in test_cases],
+            per_case_timeout=timeout,
+        )
 
         results: list[dict[str, Any]] = []
         passed_count = 0
-        total_count = len(test_cases)
-
-        for case in test_cases:
-            res = self._run_in_docker(
-                source_code=source_code,
-                raw_input=case.input_data,
-                timeout_seconds=timeout,
-                mode='solve',
-            )
+        for idx, case in enumerate(test_cases):
+            res = batch_res[idx] if idx < len(batch_res) else {
+                'status': 'internal_error', 'stdout': '', 'stderr': '', 'runtime_ms': 0,
+                'error_message': 'Missing test output from sandbox runner.',
+            }
             expected = self._normalize_output(case.expected_output)
             actual = self._normalize_output(res.get('stdout', ''))
-            passed = res.get('status') == 'ok' and expected == actual
+            passed = res.get('status') == 'ok' and outputs_match(expected, actual, tolerance=tolerance)
             if passed:
                 passed_count += 1
 
@@ -165,6 +180,129 @@ class CodeExecutionService:
     def stop_interactive_sample(self, session_id: str, *, owner_id=None) -> dict[str, Any]:
         raise CodeRunnerDisabledError('Interactive terminal execution is disabled for security.')
 
+    def _build_docker_cmd(self, *, container_name: str, tmpdir: str, entry: str) -> list[str]:
+        image = getattr(settings, 'CODE_RUNNER_DOCKER_IMAGE', 'python:3.11-slim')
+        memory = getattr(settings, 'CODE_RUNNER_MEMORY_LIMIT', '128m')
+        cpus = str(getattr(settings, 'CODE_RUNNER_CPUS', '0.5'))
+        return [
+            'docker', 'run', '--rm', '-i',
+            '--name', container_name,
+            '--network=none',
+            '--read-only',
+            '--tmpfs', '/tmp:rw,noexec,nosuid,size=32m',  # noqa: S108  # nosec B108 - container-isolated tmpfs
+            '--memory', memory,
+            '--memory-swap', memory,
+            '--cpus', cpus,
+            '--pids-limit=32',
+            '--cap-drop=ALL',
+            '--security-opt=no-new-privileges',
+            '--user', '65534:65534',
+            '-e', 'PYTHONDONTWRITEBYTECODE=1',
+            '-e', 'PYTHONIOENCODING=utf-8',
+            '-v', f'{os.path.abspath(tmpdir)}:/work:ro',
+            '--workdir', '/tmp',  # noqa: S108  # nosec B108 - container-isolated workdir
+            image,
+            'python', '-I', '-u', entry,
+        ]
+
+    @staticmethod
+    def _chmod_world_readable(tmpdir: str, *file_paths: str) -> None:
+        """IND-10: Ensure Linux non-root UID 65534 can read read-only mounted temp files (tmpdir defaults to 0o700)."""
+        os.chmod(tmpdir, 0o755)  # noqa: S103  # nosec B103 - read-only Docker mount traversed by UID 65534
+        for fp in file_paths:
+            os.chmod(fp, 0o644)  # noqa: S103  # nosec B103 - read-only Docker mount read by UID 65534
+
+    def _run_batch_in_docker(
+        self,
+        *,
+        source_code: str,
+        test_inputs: list[str],
+        per_case_timeout: int,
+    ) -> list[dict[str, Any]]:
+        import json
+
+        max_out = _max_output_bytes()
+        container_name = f'lp_sandbox_{uuid.uuid4().hex[:16]}'
+        total_timeout = min(30, max(per_case_timeout, per_case_timeout * max(1, len(test_inputs))))
+
+        with tempfile.TemporaryDirectory(prefix='lp_code_') as tmpdir:
+            sub_path = os.path.join(tmpdir, 'submission.py')
+            runner_path = os.path.join(tmpdir, 'batch_runner.py')
+            with open(sub_path, 'w', encoding='utf-8') as f:
+                f.write(source_code)
+            with open(runner_path, 'w', encoding='utf-8') as f:
+                f.write(
+                    "import importlib.util, io, json, sys, time, traceback, contextlib\n"
+                    "payload = json.loads(sys.stdin.read())\n"
+                    "inputs = payload.get('inputs', [])\n"
+                    "results = []\n"
+                    "try:\n"
+                    "    spec = importlib.util.spec_from_file_location('submission', '/work/submission.py')\n"
+                    "    mod = importlib.util.module_from_spec(spec)\n"
+                    "    spec.loader.exec_module(mod)\n"
+                    "    if not hasattr(mod, 'solve'):\n"
+                    "        raise AttributeError('Function solve(raw_input: str) is required')\n"
+                    "except Exception as exc:\n"
+                    "    msg = f'{exc.__class__.__name__}: {exc}'\n"
+                    "    for _ in inputs:\n"
+                    "        results.append({'status': 'runtime_error', 'stdout': '', 'stderr': msg, 'error_message': msg, 'runtime_ms': 0})\n"
+                    "    sys.stdout.write(json.dumps(results))\n"
+                    "    raise SystemExit(0)\n"
+                    "for raw in inputs:\n"
+                    "    t0 = time.perf_counter()\n"
+                    "    err_buf = io.StringIO()\n"
+                    "    try:\n"
+                    "        with contextlib.redirect_stderr(err_buf):\n"
+                    "            out = mod.solve(raw)\n"
+                    "        results.append({'status': 'ok', 'stdout': '' if out is None else str(out).strip(), 'stderr': err_buf.getvalue(), 'error_message': '', 'runtime_ms': int((time.perf_counter()-t0)*1000)})\n"
+                    "    except Exception as exc:\n"
+                    "        msg = f'{exc.__class__.__name__}: {exc}'\n"
+                    "        results.append({'status': 'runtime_error', 'stdout': '', 'stderr': err_buf.getvalue() or msg, 'error_message': msg, 'runtime_ms': int((time.perf_counter()-t0)*1000)})\n"
+                    "sys.stdout.write(json.dumps(results))\n"
+                )
+            self._chmod_world_readable(tmpdir, sub_path, runner_path)
+            cmd = self._build_docker_cmd(container_name=container_name, tmpdir=tmpdir, entry='/work/batch_runner.py')
+
+            try:
+                completed = subprocess.run(  # noqa: S603 - fixed docker executable & arg list, no shell
+                    cmd,
+                    input=json.dumps({'inputs': test_inputs}),
+                    text=True,
+                    capture_output=True,
+                    timeout=total_timeout,
+                    check=False,
+                )
+                if completed.returncode != 0:
+                    msg = _truncate(completed.stderr, max_out) or 'Runtime error'
+                    return [
+                        {'status': 'runtime_error', 'stdout': '', 'stderr': msg, 'error_message': msg, 'runtime_ms': 0}
+                        for _ in test_inputs
+                    ]
+                parsed = json.loads(completed.stdout or '[]')
+                return [
+                    {
+                        'status': str(item.get('status', 'runtime_error')),
+                        'stdout': _truncate(str(item.get('stdout', '')), max_out),
+                        'stderr': _truncate(str(item.get('stderr', '')), max_out),
+                        'error_message': _truncate(str(item.get('error_message', '')), max_out),
+                        'runtime_ms': int(item.get('runtime_ms', 0)),
+                    }
+                    for item in parsed
+                ]
+            except subprocess.TimeoutExpired:
+                self._force_remove_container(container_name)
+                return [
+                    {'status': 'timeout', 'stdout': '', 'stderr': '', 'runtime_ms': total_timeout * 1000, 'error_message': f'Batch execution timed out after {total_timeout}s.'}
+                    for _ in test_inputs
+                ]
+            except Exception as exc:
+                self._force_remove_container(container_name)
+                logger.warning('Sandbox batch execution failed (%s)', exc.__class__.__name__)
+                return [
+                    {'status': 'internal_error', 'stdout': '', 'stderr': '', 'runtime_ms': 0, 'error_message': 'Sandbox execution failed.'}
+                    for _ in test_inputs
+                ]
+
     def _run_in_docker(
         self,
         *,
@@ -173,9 +311,6 @@ class CodeExecutionService:
         timeout_seconds: int,
         mode: str,
     ) -> dict[str, Any]:
-        image = getattr(settings, 'CODE_RUNNER_DOCKER_IMAGE', 'python:3.11-slim')
-        memory = getattr(settings, 'CODE_RUNNER_MEMORY_LIMIT', '128m')
-        cpus = str(getattr(settings, 'CODE_RUNNER_CPUS', '0.5'))
         max_out = _max_output_bytes()
         container_name = f'lp_sandbox_{uuid.uuid4().hex[:16]}'
 
@@ -183,6 +318,7 @@ class CodeExecutionService:
             sub_path = os.path.join(tmpdir, 'submission.py')
             with open(sub_path, 'w', encoding='utf-8') as f:
                 f.write(source_code)
+            created_files = [sub_path]
 
             if mode == 'solve':
                 runner_path = os.path.join(tmpdir, 'runner.py')
@@ -198,30 +334,13 @@ class CodeExecutionService:
                         "out = mod.solve(raw)\n"
                         "sys.stdout.write('' if out is None else str(out).strip())\n"
                     )
+                created_files.append(runner_path)
                 entry = '/work/runner.py'
             else:
                 entry = '/work/submission.py'
 
-            cmd = [
-                'docker', 'run', '--rm', '-i',
-                '--name', container_name,
-                '--network=none',
-                '--read-only',
-                '--tmpfs', '/tmp:rw,noexec,nosuid,size=32m',  # noqa: S108  # nosec B108 - container-isolated tmpfs
-                '--memory', memory,
-                '--memory-swap', memory,
-                '--cpus', cpus,
-                '--pids-limit=32',
-                '--cap-drop=ALL',
-                '--security-opt=no-new-privileges',
-                '--user', '65534:65534',
-                '-e', 'PYTHONDONTWRITEBYTECODE=1',
-                '-e', 'PYTHONIOENCODING=utf-8',
-                '-v', f'{os.path.abspath(tmpdir)}:/work:ro',
-                '--workdir', '/tmp',  # noqa: S108  # nosec B108 - container-isolated workdir
-                image,
-                'python', '-I', '-u', entry,
-            ]
+            self._chmod_world_readable(tmpdir, *created_files)
+            cmd = self._build_docker_cmd(container_name=container_name, tmpdir=tmpdir, entry=entry)
 
             started = time.perf_counter()
             try:

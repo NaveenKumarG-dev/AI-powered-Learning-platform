@@ -22,11 +22,15 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 FORBIDDEN_IMPORTS = frozenset({
-    'os', 'sys', 'subprocess', 'socket', 'shutil', 'pathlib', 'ctypes',
-    'urllib', 'http', 'requests', 'ftplib', 'smtplib', 'multiprocessing',
-    'threading', 'signal', 'importlib', 'pickle', 'marshal', 'tempfile', 'builtins',
+    'os', 'sys', 'subprocess', 'socket', 'socketserver', 'shutil', 'pathlib', 'ctypes',
+    'urllib', 'http', 'requests', 'ftplib', 'smtplib', 'ssl', 'xmlrpc', 'webbrowser',
+    'multiprocessing', 'threading', 'signal', 'importlib', 'pickle', 'marshal',
+    'tempfile', 'builtins', 'io', 'codecs', 'runpy', 'inspect', 'types', 'gc',
+    'shlex', 'pty', 'resource', 'fcntl', 'posix', 'nt', 'winreg', 'sqlite3',
+    'venv', 'zipimport', 'pkgutil', 'atexit',
 })
 FORBIDDEN_CALLS = frozenset({'eval', 'exec', 'compile', 'open', '__import__', 'input', 'globals', 'locals'})
+FORBIDDEN_ATTR_CALLS = frozenset({'open', 'system', 'popen', 'eval', 'exec', 'compile', 'run_path', 'run_module', 'Popen'})
 
 
 @dataclass
@@ -135,10 +139,14 @@ def _oracle_bayes_posterior(raw: str) -> str:
 def _oracle_ols_slope(raw: str) -> str:
     lines = [ln.strip() for ln in (raw or '').strip().splitlines() if ln.strip()]
     xs, ys = _extract_nums(lines[0]), _extract_nums(lines[1])
+    if len(xs) < 2 or len(xs) != len(ys):
+        raise ValueError('ols_slope requires at least 2 paired (x, y) observations.')
     mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
     num = sum((x - mx) * (y - my) for x, y in zip(xs, ys, strict=True))
     den = sum((x - mx) ** 2 for x in xs)
-    return _fmt_num(num / den if den > 0 else 0.0)
+    if den == 0:
+        raise ValueError('ols_slope is undefined for vertical lines (zero x-variance).')
+    return _fmt_num(num / den)
 
 
 def _oracle_palindrome(raw: str) -> str:
@@ -211,19 +219,30 @@ def _oracle_binary_search(raw: str) -> str:
 
 
 def _oracle_matrix_trace(raw: str) -> str:
-    # Rows separated by newlines or semicolons; sums main diagonal.
+    # Rows separated by newlines or semicolons; requires a non-empty square matrix (IND-11).
     rows_raw = [r.strip() for r in re.split(r'[\n;]+', (raw or '').strip()) if r.strip()]
     rows = [_extract_nums(r) for r in rows_raw]
-    n = min(len(rows), min((len(r) for r in rows), default=0))
-    return _fmt_num(sum(rows[i][i] for i in range(n)))
+    if not rows or any(len(r) != len(rows) for r in rows):
+        raise ValueError('matrix_trace requires a non-empty square matrix (rows == cols).')
+    return _fmt_num(sum(rows[i][i] for i in range(len(rows))))
 
 
 def _oracle_std_dev(raw: str) -> str:
+    """Population standard deviation (ddof=0, divides by N)."""
     nums = _extract_nums(raw)
     if not nums:
-        return '0'
+        raise ValueError('std_dev requires at least one numeric value.')
     mu = sum(nums) / len(nums)
     return _fmt_num(math.sqrt(sum((x - mu) ** 2 for x in nums) / len(nums)))
+
+
+def _oracle_sample_std_dev(raw: str) -> str:
+    """Sample standard deviation (ddof=1, Bessel-corrected, divides by n-1)."""
+    nums = _extract_nums(raw)
+    if len(nums) < 2:
+        raise ValueError('sample_std_dev requires at least 2 numeric values.')
+    mu = sum(nums) / len(nums)
+    return _fmt_num(math.sqrt(sum((x - mu) ** 2 for x in nums) / (len(nums) - 1)))
 
 
 def _oracle_levenshtein_distance(raw: str) -> str:
@@ -271,6 +290,7 @@ ORACLES: dict[str, Callable[[str], str]] = {
     'median': _oracle_median,
     'variance': _oracle_variance,
     'std_dev': _oracle_std_dev,
+    'sample_std_dev': _oracle_sample_std_dev,
     'l2_norm': _oracle_l2_norm,
     'dot_product': _oracle_dot_product,
     'cosine_similarity': _oracle_cosine_similarity,
@@ -293,15 +313,15 @@ ORACLES: dict[str, Callable[[str], str]] = {
 
 
 def outputs_match(expected: str, actual: str, *, tolerance: float = 1e-4) -> bool:
-    """Compare expected vs actual output with case-insensitive bool & float tolerance."""
+    """Symmetrically compare expected vs actual output with bool aliases & float tolerance (IND-11)."""
     e = (expected or '').strip().replace('\r\n', '\n')
     a = (actual or '').strip().replace('\r\n', '\n')
     if e == a:
         return True
-    if e.lower() in ('true', 'false') and a.lower() in ('true', 'false'):
-        return e.lower() == a.lower()
-    if e.lower() in ('yes', 'no') and a.lower() in ('true', 'false'):
-        return (e.lower() == 'yes') == (a.lower() == 'true')
+    bool_map = {'true': True, 'yes': True, 'false': False, 'no': False}
+    el, al = e.lower(), a.lower()
+    if el in bool_map and al in bool_map:
+        return bool_map[el] == bool_map[al]
     try:
         return math.isclose(float(e), float(a), rel_tol=tolerance, abs_tol=tolerance)
     except ValueError:
@@ -309,7 +329,7 @@ def outputs_match(expected: str, actual: str, *, tolerance: float = 1e-4) -> boo
 
 
 def validate_python_ast_contract(code: str, *, require_solve: bool = True, allow_imports: bool = True) -> list[str]:
-    """Static AST safety & contract validation (zero execution)."""
+    """Static AST defense-in-depth contract validation (zero execution; NOT a security boundary alone)."""
     issues: list[str] = []
     try:
         tree = ast.parse(code or '')
@@ -332,6 +352,8 @@ def validate_python_ast_contract(code: str, *, require_solve: bool = True, allow
         elif isinstance(node, ast.Call):
             if isinstance(node.func, ast.Name) and node.func.id in FORBIDDEN_CALLS:
                 issues.append(f'Disallowed call: {node.func.id}()')
+            elif isinstance(node.func, ast.Attribute) and node.func.attr in FORBIDDEN_ATTR_CALLS:
+                issues.append(f'Disallowed call: .{node.func.attr}()')
     if require_solve and not has_solve:
         issues.append('Missing required `def solve(raw_input: str) -> str:` entrypoint.')
     return issues

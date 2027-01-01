@@ -12,7 +12,6 @@ from api.models import (
     CodingProblem,
     CodingTestCase,
     Enrollment,
-    Lesson,
     MasteryEvidence,
     Resource,
 )
@@ -37,7 +36,7 @@ from api.services.code_problem_service import get_code_problem_service
 from api.services.sample_code_service import get_sample_code_service
 from api.throttles import AIGenerationRateThrottle, CodeExecutionRateThrottle
 
-from .helpers import ai_error_response, get_or_create_module_from_syllabus
+from .helpers import ai_error_response, get_or_create_lesson_for_enrollment, get_or_create_module_from_syllabus
 
 
 class GenerateCodingProblemView(APIView):
@@ -60,14 +59,12 @@ class GenerateCodingProblemView(APIView):
             return Response({'error': 'Module not found.'}, status=status.HTTP_404_NOT_FOUND)
 
         topic_name = payload['topic_name']
-        lesson, _ = Lesson.objects.get_or_create(
-            module=module,
-            title=topic_name,
-            defaults={'order': module.lessons.count() + 1, 'content': ''},
-        )
+        lesson, _ = get_or_create_lesson_for_enrollment(enrollment, module, topic_name, content='')
 
         if not payload['regenerate']:
-            existing = CodingProblem.objects.filter(lesson=lesson, language='python').order_by('-created_at').first()
+            existing = CodingProblem.objects.filter(
+                lesson=lesson, enrollment=enrollment, language='python', is_quarantined=False,
+            ).order_by('-created_at').first()
             if existing:
                 return Response(CodingProblemSerializer(existing).data)
 
@@ -91,6 +88,7 @@ class GenerateCodingProblemView(APIView):
 
         problem = CodingProblem.objects.create(
             course=enrollment.course,
+            enrollment=enrollment,
             module=module,
             lesson=lesson,
             primary_concept=primary_concept,
@@ -128,6 +126,8 @@ class GenerateCodingProblemView(APIView):
         ])
         Resource.objects.create(
             lesson=lesson,
+            enrollment=enrollment,
+            owner=request.user,
             resource_type=Resource.ResourceType.CODE_EXERCISE,
             title=f'{topic_name} - Code Exercise',
             content_json={'coding_problem_id': problem.id, 'language': problem.language},
@@ -142,14 +142,18 @@ class CodingProblemDetailView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request, problem_id):
-        problem = CodingProblem.objects.select_related('course').filter(pk=problem_id).first()
+        problem = CodingProblem.objects.select_related('course', 'enrollment').filter(pk=problem_id).first()
         if not problem:
             return Response({'error': 'Coding problem not found.'}, status=status.HTTP_404_NOT_FOUND)
-        if not (
-            request.user.is_staff
-            or Enrollment.objects.filter(user=request.user, course=problem.course).exists()
-        ):
-            return Response({'error': 'Access denied.'}, status=status.HTTP_403_FORBIDDEN)
+        is_staff = bool(request.user.is_staff or request.user.is_superuser)
+        if not is_staff:
+            if problem.is_quarantined:
+                return Response({'error': 'Access denied.'}, status=status.HTTP_403_FORBIDDEN)
+            if problem.enrollment_id is not None:
+                if problem.enrollment.user_id != request.user.id:
+                    return Response({'error': 'Access denied.'}, status=status.HTTP_403_FORBIDDEN)
+            elif not Enrollment.objects.filter(user=request.user, course=problem.course).exists():
+                return Response({'error': 'Access denied.'}, status=status.HTTP_403_FORBIDDEN)
         return Response(CodingProblemSerializer(problem).data)
 
 
@@ -166,7 +170,12 @@ class CreateCodeSubmissionView(APIView):
         if not enrollment:
             return Response({'error': 'Enrollment not found.'}, status=status.HTTP_404_NOT_FOUND)
         problem = CodingProblem.objects.filter(pk=payload['problem_id']).first()
-        if not problem or problem.course_id != enrollment.course_id:
+        if (
+            not problem
+            or problem.course_id != enrollment.course_id
+            or problem.is_quarantined
+            or (problem.enrollment_id is not None and problem.enrollment_id != enrollment.id)
+        ):
             return Response({'error': 'Coding problem not found for this enrollment.'}, status=status.HTTP_404_NOT_FOUND)
 
         submission = CodeSubmission.objects.create(
@@ -209,7 +218,11 @@ class CreateCodeSubmissionView(APIView):
                     status=status.HTTP_409_CONFLICT,
                 )
             tests = list(problem.test_cases.all().order_by('order', 'id'))
-            result = executor.run_python_tests(source_code=submission.source_code, test_cases=tests)
+            result = executor.run_python_tests(
+                source_code=submission.source_code,
+                test_cases=tests,
+                tolerance=problem.floating_point_tolerance or 1e-4,
+            )
         except CodeRunnerDisabledError as exc:
             submission.status = CodeSubmission.Status.DISABLED
             submission.error_message = str(exc)
@@ -344,14 +357,11 @@ class GenerateSampleCodeView(APIView):
             return Response({'error': 'Module not found.'}, status=status.HTTP_404_NOT_FOUND)
 
         topic_name = payload['topic_name']
-        lesson, _ = Lesson.objects.get_or_create(
-            module=module,
-            title=topic_name,
-            defaults={'order': module.lessons.count() + 1, 'content': ''},
-        )
+        lesson, _ = get_or_create_lesson_for_enrollment(enrollment, module, topic_name, content='')
         if not payload['regenerate']:
             existing = Resource.objects.filter(
                 lesson=lesson,
+                enrollment=enrollment,
                 resource_type=Resource.ResourceType.CODE_EXERCISE,
                 title__startswith=f'Sample Code: {topic_name}',
             ).order_by('-created_at').first()
@@ -370,6 +380,8 @@ class GenerateSampleCodeView(APIView):
 
         resource = Resource.objects.create(
             lesson=lesson,
+            enrollment=enrollment,
+            owner=request.user,
             resource_type=Resource.ResourceType.CODE_EXERCISE,
             title=f'Sample Code: {topic_name}',
             content_text=sample['explanation'],
