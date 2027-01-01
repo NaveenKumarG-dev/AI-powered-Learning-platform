@@ -56,12 +56,14 @@ class AssessmentService:
         study_method: str = '',
         topic_description: str = '',
         system_prompt: str | None = None,
+        mastery_brief: str = '',
         *,
         user=None,
     ) -> ValidatedWorkflowResult[str]:
         style_guidance = system_prompt or (
             f'Adapt teaching style toward: {study_method}.' if study_method else ''
         )
+        m_brief = (mastery_brief or 'No prior concept-level mastery recorded yet.')[:1200]
 
         def _generate(retry_feedback: str) -> str:
             text, _ = invoke_text(
@@ -71,6 +73,7 @@ class AssessmentService:
                     'topic_name': topic_name[:200],
                     'topic_description': topic_description[:1200] or 'Cover fundamentals through practical usage.',
                     'style_guidance': style_guidance[:1500],
+                    'mastery_brief': m_brief,
                     'retry_feedback': retry_feedback,
                 },
                 activity_type='notes',
@@ -94,6 +97,7 @@ class AssessmentService:
         self,
         topic_name: str,
         topic_content: str,
+        mastery_brief: str = '',
         *,
         user=None,
     ) -> TopicQuizOutput:
@@ -101,13 +105,14 @@ class AssessmentService:
             TOPIC_QUIZ_PROMPT,
             {
                 'topic_name': topic_name[:200],
+                'mastery_brief': (mastery_brief or 'No prior mastery data.')[:1000],
                 'lesson_content': topic_content[:6000],
             },
             TopicQuizOutput,
             activity_type='quiz',
             user=user,
             temperature=0.15,
-            max_output_tokens=2048,
+            max_output_tokens=2500,
             metadata={'topic_name': topic_name[:120]},
         )
         return quiz
@@ -119,11 +124,13 @@ class AssessmentService:
         weak_areas: list[str],
         original_content: str,
         system_prompt: str | None = None,
+        mastery_brief: str = '',
         *,
         user=None,
     ) -> ValidatedWorkflowResult[RemediationOutput]:
         style_guidance = (system_prompt or '')[:1500]
         weak_text = '\n'.join(f'- {area[:300]}' for area in weak_areas[:10])
+        m_brief = (mastery_brief or 'Insufficient prior error history to infer specific misconceptions.')[:1200]
 
         def _generate(retry_feedback: str) -> RemediationOutput:
             rem, _ = invoke_structured(
@@ -132,6 +139,7 @@ class AssessmentService:
                     'course_name': course_name[:200],
                     'topic_name': topic_name[:200],
                     'lesson_content': original_content[:4000],
+                    'mastery_brief': m_brief,
                     'weak_areas': weak_text,
                     'style_guidance': style_guidance,
                     'retry_feedback': retry_feedback,
@@ -140,7 +148,7 @@ class AssessmentService:
                 activity_type='remediation',
                 user=user,
                 temperature=0.35,
-                max_output_tokens=3072,
+                max_output_tokens=3500,
                 metadata={'topic_name': topic_name[:120]},
             )
             return rem

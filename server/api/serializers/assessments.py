@@ -9,9 +9,9 @@ class QuestionSerializer(serializers.ModelSerializer):
     class Meta:
         model = Question
         fields = (
-            'id', 'course', 'module', 'lesson', 'question_type', 'difficulty',
-            'question_text', 'options', 'correct_answer_index', 'explanation',
-            'is_generated', 'created_at',
+            'id', 'course', 'module', 'lesson', 'primary_concept', 'concept_slug',
+            'question_type', 'difficulty', 'question_text', 'options',
+            'correct_answer_index', 'explanation', 'is_generated', 'created_at',
         )
         read_only_fields = ('id', 'created_at')
 
@@ -21,7 +21,10 @@ class LearnerQuestionSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Question
-        fields = ('id', 'course', 'module', 'lesson', 'question_type', 'difficulty', 'question_text', 'options')
+        fields = (
+            'id', 'course', 'module', 'lesson', 'concept_slug',
+            'question_type', 'difficulty', 'question_text', 'options',
+        )
 
 
 class QuizAnswerSerializer(serializers.ModelSerializer):
@@ -38,7 +41,8 @@ class QuizAttemptSerializer(serializers.ModelSerializer):
         model = QuizAttempt
         fields = (
             'id', 'enrollment', 'module', 'lesson', 'attempt_type',
-            'score_percent', 'total_questions', 'correct_answers',
+            'score_percent', 'passed', 'pass_threshold', 'diagnosis_confidence',
+            'total_questions', 'correct_answers',
             'time_taken_seconds', 'weak_areas', 'started_at', 'completed_at', 'answers',
         )
         # SECURITY: Scores and completion state are strictly server-controlled.
@@ -117,9 +121,40 @@ class GenerateRemediationRequestSerializer(serializers.Serializer):
 
 
 class DynamicScriptBlockSerializer(serializers.Serializer):
-    type = serializers.ChoiceField(choices=['text', 'code', 'video', 'mind_map', 'quiz'])
-    prompt = serializers.CharField()
-    payload = serializers.JSONField(required=False, default=dict)
+    """Discriminated interactive study guide block serializer (PQA-11 v2.0)."""
+
+    type = serializers.ChoiceField(
+        choices=['worked_example', 'concept_check', 'hint_step', 'reflection'],
+    )
+    prompt = serializers.CharField(max_length=400)
+    problem = serializers.CharField(required=False, allow_blank=True)
+    steps = serializers.ListField(child=serializers.CharField(), required=False)
+    takeaway = serializers.CharField(required=False, allow_blank=True)
+    question = serializers.CharField(required=False, allow_blank=True)
+    options = serializers.ListField(child=serializers.CharField(), required=False)
+    correct_answer_index = serializers.IntegerField(min_value=0, max_value=3, required=False)
+    explanation = serializers.CharField(required=False, allow_blank=True)
+    challenge = serializers.CharField(required=False, allow_blank=True)
+    hints = serializers.ListField(child=serializers.CharField(), required=False)
+    solution_summary = serializers.CharField(required=False, allow_blank=True)
+    guiding_questions = serializers.ListField(child=serializers.CharField(), required=False)
+    rubric_hints = serializers.CharField(required=False, allow_blank=True)
+
+    def validate(self, attrs):
+        btype = attrs['type']
+        if btype == 'worked_example':
+            if not attrs.get('problem') or len(attrs.get('steps') or []) < 2:
+                raise serializers.ValidationError('worked_example requires problem and >=2 steps.')
+        elif btype == 'concept_check':
+            if not attrs.get('question') or len(attrs.get('options') or []) != 4 or 'correct_answer_index' not in attrs:
+                raise serializers.ValidationError('concept_check requires question, 4 options, and correct_answer_index.')
+        elif btype == 'hint_step':
+            if not attrs.get('challenge') or len(attrs.get('hints') or []) < 2:
+                raise serializers.ValidationError('hint_step requires challenge and >=2 hints.')
+        elif btype == 'reflection':
+            if len(attrs.get('guiding_questions') or []) < 2:
+                raise serializers.ValidationError('reflection requires >=2 guiding_questions.')
+        return attrs
 
 
 class GenerateDynamicScriptRequestSerializer(serializers.Serializer):
@@ -131,7 +166,7 @@ class GenerateDynamicScriptRequestSerializer(serializers.Serializer):
 
 class DynamicScriptResponseSerializer(serializers.Serializer):
     lesson_id = serializers.IntegerField()
-    schema_version = serializers.CharField(default='1.0')
+    schema_version = serializers.CharField(default='2.0')
     title = serializers.CharField()
     overview = serializers.CharField(allow_blank=True, required=False)
     blocks = DynamicScriptBlockSerializer(many=True)

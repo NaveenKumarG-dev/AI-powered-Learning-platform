@@ -19,8 +19,12 @@ from api.serializers import (
     ModuleSerializer,
     ResourceSerializer,
 )
+from api.services.ai.rag import index_lesson_content
+from api.services.concept_service import detect_duplicate_courses, get_course_concept_graph
 from api.tasks import plan_course_task
 from api.throttles import AIGenerationRateThrottle
+
+from .helpers import user_has_lesson_access
 
 
 class CourseViewSet(viewsets.ModelViewSet):
@@ -45,8 +49,30 @@ class CourseViewSet(viewsets.ModelViewSet):
             return CourseListSerializer
         return CourseDetailSerializer
 
+    def create(self, request, *args, **kwargs):
+        title = str(request.data.get('title') or request.data.get('name') or '').strip()
+        category = str(request.data.get('category') or '').strip()
+        allow_dup = bool(request.data.get('allow_duplicate', False))
+        if title and not allow_dup:
+            dups = detect_duplicate_courses(title, category=category)
+            if dups:
+                return Response(
+                    {
+                        'error': 'A similar course already exists in the catalog.',
+                        'duplicates': CourseListSerializer(dups, many=True).data,
+                    },
+                    status=status.HTTP_409_CONFLICT,
+                )
+        return super().create(request, *args, **kwargs)
+
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user, is_popular=False)
+
+    @action(detail=True, methods=['get'], permission_classes=[permissions.IsAuthenticated])
+    def concept_graph(self, request, pk=None):
+        """Return normalized concept DAG + authoritative learner mastery overlay (PQA-16, PQA-18)."""
+        course = self.get_object()
+        return Response(get_course_concept_graph(course, user=request.user))
 
     @action(detail=False, methods=['get'])
     def popular(self, request):
@@ -166,6 +192,47 @@ class LessonViewSet(viewsets.ModelViewSet):
             ResourceSerializer(lesson.resources.all(), many=True, context={'request': request}).data
         )
 
+    @action(detail=True, methods=['get'], permission_classes=[permissions.IsAuthenticated], url_path='index-status')
+    def index_status(self, request, pk=None):
+        lesson = self.get_object()
+        if not user_has_lesson_access(request.user, lesson):
+            return Response({'error': 'Lesson not found.'}, status=status.HTTP_404_NOT_FOUND)
+        return Response({
+            'lesson_id': lesson.id,
+            'index_status': lesson.index_status,
+            'indexed_chunk_count': lesson.indexed_chunk_count,
+            'index_error': lesson.index_error,
+            'last_indexed_at': lesson.last_indexed_at,
+        })
+
+    @action(detail=True, methods=['post'], permission_classes=[permissions.IsAuthenticated], throttle_classes=[AIGenerationRateThrottle])
+    def reindex(self, request, pk=None):
+        lesson = self.get_object()
+        if not user_has_lesson_access(request.user, lesson):
+            return Response({'error': 'Lesson not found.'}, status=status.HTTP_404_NOT_FOUND)
+        if not (lesson.content or '').strip():
+            return Response({'error': 'Lesson has no content to index.'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            embedded = index_lesson_content(lesson, user=request.user)
+        except Exception as exc:
+            lesson.refresh_from_db(fields=['index_status', 'index_error'])
+            return Response(
+                {
+                    'error': f'Indexing failed ({exc.__class__.__name__}).',
+                    'index_status': lesson.index_status,
+                    'index_error': lesson.index_error,
+                },
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+        lesson.refresh_from_db()
+        return Response({
+            'lesson_id': lesson.id,
+            'chunks_embedded': embedded,
+            'index_status': lesson.index_status,
+            'indexed_chunk_count': lesson.indexed_chunk_count,
+            'last_indexed_at': lesson.last_indexed_at,
+        })
+
 
 class ResourceViewSet(viewsets.ModelViewSet):
     serializer_class = ResourceSerializer
@@ -186,6 +253,20 @@ class CoursePlanningView(APIView):
     def post(self, request):
         serializer = CoursePlanningTaskCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        allow_dup = bool(request.data.get('allow_duplicate', False))
+        if not allow_dup:
+            dups = detect_duplicate_courses(
+                serializer.validated_data['course_title'],
+                category=serializer.validated_data.get('category', ''),
+            )
+            if dups:
+                return Response(
+                    {
+                        'error': 'A similar course already exists in the catalog.',
+                        'duplicates': CourseListSerializer(dups, many=True).data,
+                    },
+                    status=status.HTTP_409_CONFLICT,
+                )
         task_obj = CoursePlanningTask.objects.create(owner=request.user, **serializer.validated_data)
 
         if getattr(settings, 'USE_CELERY', True) or getattr(settings, 'CELERY_TASK_ALWAYS_EAGER', False):

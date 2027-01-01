@@ -68,20 +68,36 @@ class PreKnowledgeAssessment:
         *,
         user=None,
     ) -> QuestionSet:
-        question_set, _ = invoke_structured(
-            PRE_ASSESSMENT_PROMPT,
-            {
-                'num_questions': max(5, min(15, int(num_questions))),
-                'course_name': course_name[:200],
-                'course_description': course_description[:2000],
-                'difficulty': difficulty,
-            },
-            QuestionSet,
-            activity_type='assessment',
-            user=user,
-            temperature=0.2,
-            max_output_tokens=4096,
-        )
+        target = max(5, min(15, int(num_questions)))
+        question_set: QuestionSet | None = None
+        for attempt in range(2):
+            desc = course_description[:2000]
+            if attempt == 1 and question_set is not None:
+                desc = (
+                    f'{desc}\n[IMPORTANT: Previous draft returned {len(question_set.questions)} items. '
+                    f'You MUST return EXACTLY {target} distinct questions covering Beginner, Intermediate, '
+                    f'and Advanced difficulty levels and diverse sub-concepts.]'
+                )
+            question_set, _ = invoke_structured(
+                PRE_ASSESSMENT_PROMPT,
+                {
+                    'num_questions': target,
+                    'course_name': course_name[:200],
+                    'course_description': desc,
+                    'difficulty': difficulty,
+                },
+                QuestionSet,
+                activity_type='assessment',
+                user=user,
+                temperature=0.2,
+                max_output_tokens=4096,
+            )
+            diffs = {q.difficulty_hint for q in question_set.questions}
+            if len(question_set.questions) == target and len(diffs) >= 2:
+                return question_set
+        assert question_set is not None
+        if len(question_set.questions) > target:
+            question_set.questions = question_set.questions[:target]
         return question_set
 
     def evaluate_assessment(

@@ -44,6 +44,12 @@ from .courses import (
     ResourceViewSet,
 )
 from .health import HealthLiveView, HealthReadyView
+from .mastery import (
+    EvaluateRemediationPracticeView,
+    LearnerMasteryProfileView,
+    RemediationListView,
+    UpdateSyllabusPreferencesView,
+)
 from .media import (
     GeneratePersonaOptionsView,
     GeneratePodcastView,
@@ -78,12 +84,14 @@ __all__ = [
     'GeneratePodcastView', 'GenerateRemediationContentView', 'GenerateSampleCodeView',
     'GenerateScenarioOptionsView', 'GenerateTopicContentView', 'GenerateTopicMindMapView',
     'GenerateTopicQuizView', 'GenerateVideoView', 'GetChatHistoryView', 'GetSyllabusView',
-    'HealthLiveView', 'HealthReadyView', 'InitialAssessmentView', 'LearningProfileView',
+    'HealthLiveView', 'HealthReadyView', 'InitialAssessmentView', 'LearnerMasteryProfileView',
+    'LearningProfileView',
     'LearningRoadmapViewSet', 'LessonProgressViewSet', 'LessonViewSet', 'LogoutView',
     'ModuleProgressViewSet', 'ModuleViewSet', 'PasswordResetConfirmView',
     'PasswordResetRequestView', 'ProtectedMediaView', 'QuestionViewSet', 'QuizAnswerViewSet',
-    'QuizAttemptViewSet', 'RegisterView', 'ResourceViewSet', 'RunSampleCodeView',
+    'QuizAttemptViewSet', 'RegisterView', 'RemediationListView', 'ResourceViewSet', 'RunSampleCodeView',
     'SendInteractiveSampleInputView', 'SkipTopicView', 'StartInteractiveSampleCodeView',
-    'StopInteractiveSampleCodeView', 'StudyHeartbeatView', 'UserAchievementViewSet', 'UserProfileView',
+    'StopInteractiveSampleCodeView', 'StudyHeartbeatView', 'UpdateSyllabusPreferencesView',
+    'EvaluateRemediationPracticeView', 'UserAchievementViewSet', 'UserProfileView',
     'VideoTaskStatusView',
 ]

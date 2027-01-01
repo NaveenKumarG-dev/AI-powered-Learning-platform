@@ -84,12 +84,21 @@ class SyllabusGenerator:
         study_method: str,
         custom_study_method: str = '',
         assessment_result: dict[str, Any] | None = None,
+        mastery_brief: dict[str, Any] | None = None,
+        prerequisite_order: list[str] | None = None,
         user=None,
         max_attempts: int | None = None,
     ) -> ValidatedWorkflowResult[SyllabusSchema]:
         cfg = get_gemini_config()
         study_addition = StudyMethodPreferences.get_prompt_addition(study_method, custom_study_method)
         adaptation = _build_knowledge_adaptation(assessment_result)
+        if mastery_brief and mastery_brief.get('prompt_summary'):
+            adaptation = f"{adaptation} Concept mastery: {mastery_brief['prompt_summary']}"
+        prereq_text = (
+            ' -> '.join(prerequisite_order[:20])
+            if prerequisite_order
+            else 'Order concepts strictly from foundational prerequisites to advanced applications.'
+        )
         target_difficulty = _map_diagnosed_level_to_difficulty(assessment_result, difficulty)
         max_out = int(getattr(settings, 'AI_SYLLABUS_MAX_OUTPUT_TOKENS', 8192))
 
@@ -102,6 +111,7 @@ class SyllabusGenerator:
                     'difficulty': difficulty,
                     'study_method_addition': study_addition,
                     'knowledge_adaptation': adaptation,
+                    'prerequisite_order': prereq_text,
                     'retry_feedback': retry_feedback,
                 },
                 SyllabusSchema,
@@ -122,7 +132,7 @@ class SyllabusGenerator:
             lines = [
                 f'# {s.course_name}',
                 f'Objective: {s.course_objective}',
-                f'Study method: {s.study_method} | Target learner level: {s.diagnosed_level} | Catalog difficulty: {s.catalog_difficulty}',
+                f'Study method: {s.study_method} | Target learner level (AUTHORITATIVE): {s.diagnosed_level}',
                 f'Modules: {s.total_modules} | Estimated hours: {s.total_estimated_hours}',
             ]
             for i, m in enumerate(s.modules, start=1):
@@ -141,7 +151,11 @@ class SyllabusGenerator:
             serialize_fn=_serialize_for_review,
             topic=course_name,
             content_type='syllabus',
-            user_requirements=f'{study_addition}\nTarget learner level: {target_difficulty}'.strip(),
+            user_requirements=(
+                f'Study method: {study_method}. {study_addition}\n'
+                f'Authoritative target learner level: {target_difficulty} '
+                f'(ignore any different catalog label).'
+            ).strip(),
             user=user,
             max_retries=max_attempts or cfg.review_max_retries,
         )

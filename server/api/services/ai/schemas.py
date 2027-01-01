@@ -1,6 +1,6 @@
 """Pydantic v2 structured-output schemas for every Gemini/LangChain workflow."""
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -175,6 +175,9 @@ class TopicQuizQuestion(BaseModel):
     options: list[str] = Field(..., min_length=4, max_length=4)
     correct_answer_index: int = Field(..., ge=0, le=3)
     explanation: str = Field(default='', max_length=1000)
+    concept_tag: str = Field(default='', max_length=120)
+    cognitive_level: Literal['recall', 'application', 'conceptual', 'misconception'] = 'application'
+    misconception_tested: str = Field(default='', max_length=200)
 
 
 class TopicQuizOutput(BaseModel):
@@ -184,10 +187,28 @@ class TopicQuizOutput(BaseModel):
 class RemediationNoteItem(BaseModel):
     sub_topic: str = Field(..., min_length=2, max_length=160)
     content: str = Field(..., min_length=20, max_length=5000)
+    likely_misconception: str = Field(default='', max_length=300)
+    uncertainty_note: str = Field(default='', max_length=300)
+    worked_example: str = Field(default='', max_length=2000)
+
+
+class RemediationPracticeQuestion(BaseModel):
+    question: str = Field(..., min_length=5, max_length=500)
+    options: list[str] = Field(..., min_length=4, max_length=4)
+    correct_answer_index: int = Field(..., ge=0, le=3)
+    explanation: str = Field(default='', max_length=800)
+    concept_tag: str = Field(default='', max_length=120)
 
 
 class RemediationOutput(BaseModel):
     remediation_notes: list[RemediationNoteItem] = Field(..., min_length=1, max_length=10)
+    follow_up_questions: list[RemediationPracticeQuestion] = Field(default_factory=list, max_length=5)
+
+
+class RewrittenQueryOutput(BaseModel):
+    standalone_query: str = Field(..., min_length=2, max_length=400)
+    needs_rewrite: bool = False
+    reasoning: str = Field(default='', max_length=240)
 
 
 class MindMapBranch(BaseModel):
@@ -210,17 +231,49 @@ class RefinedRoadmapOutput(BaseModel):
     topics: list[RoadmapTopicItem] = Field(..., min_length=1, max_length=15)
 
 
-class DynamicScriptBlock(BaseModel):
-    type: Literal['text', 'code', 'video', 'mind_map', 'quiz']
+class WorkedExampleBlock(BaseModel):
+    type: Literal['worked_example'] = 'worked_example'
     prompt: str = Field(..., min_length=3, max_length=400)
-    payload: dict[str, Any] = Field(default_factory=dict)
+    problem: str = Field(..., min_length=5, max_length=1200)
+    steps: list[str] = Field(..., min_length=2, max_length=8)
+    takeaway: str = Field(default='', max_length=500)
+
+
+class ConceptCheckBlock(BaseModel):
+    type: Literal['concept_check'] = 'concept_check'
+    prompt: str = Field(..., min_length=3, max_length=400)
+    question: str = Field(..., min_length=5, max_length=500)
+    options: list[str] = Field(..., min_length=4, max_length=4)
+    correct_answer_index: int = Field(..., ge=0, le=3)
+    explanation: str = Field(default='', max_length=800)
+
+
+class HintStepBlock(BaseModel):
+    type: Literal['hint_step'] = 'hint_step'
+    prompt: str = Field(..., min_length=3, max_length=400)
+    challenge: str = Field(..., min_length=5, max_length=1000)
+    hints: list[str] = Field(..., min_length=2, max_length=5)
+    solution_summary: str = Field(default='', max_length=800)
+
+
+class ReflectionPromptBlock(BaseModel):
+    type: Literal['reflection'] = 'reflection'
+    prompt: str = Field(..., min_length=3, max_length=400)
+    guiding_questions: list[str] = Field(..., min_length=2, max_length=5)
+    rubric_hints: str = Field(default='', max_length=600)
+
+
+InteractivePracticeBlock = Annotated[
+    WorkedExampleBlock | ConceptCheckBlock | HintStepBlock | ReflectionPromptBlock,
+    Field(discriminator='type'),
+]
 
 
 class DynamicScriptOutput(BaseModel):
-    schema_version: str = '1.0'
+    schema_version: str = '2.0'
     title: str = Field(..., min_length=2, max_length=200)
     overview: str = Field(default='', max_length=1000)
-    blocks: list[DynamicScriptBlock] = Field(..., min_length=2, max_length=12)
+    blocks: list[InteractivePracticeBlock] = Field(..., min_length=3, max_length=8)
 
 
 # ---------------------------------------------------------------------------

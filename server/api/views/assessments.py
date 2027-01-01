@@ -1,5 +1,6 @@
 """Server-authoritative diagnostic assessments, content generation, quizzes, mindmaps, and remediation."""
 
+import hashlib
 import logging
 from datetime import timedelta
 
@@ -12,14 +13,17 @@ from rest_framework.views import APIView
 from api.models import (
     ActivityLog,
     Course,
+    CourseConcept,
     DiagnosticSession,
     Enrollment,
     LearningRoadmap,
     Lesson,
+    MasteryEvidence,
     PersonalizedSyllabus,
     Question,
     QuizAnswer,
     QuizAttempt,
+    RemediationRecord,
     Resource,
 )
 from api.serializers import (
@@ -35,9 +39,15 @@ from api.serializers import (
     TopicQuizEvaluateRequestSerializer,
 )
 from api.services.ai import get_gemini_config
-from api.services.ai.rag import index_lesson_content
+from api.services.ai.rag import index_lesson_content, mark_lesson_index_stale
 from api.services.assessment_service import get_assessment_service
+from api.services.concept_service import (
+    link_lesson_concept,
+    resolve_or_create_concept,
+    topological_sort_concepts,
+)
 from api.services.dynamic_script_service import get_dynamic_script_service
+from api.services.mastery_service import build_learner_mastery_brief, record_mastery_evidence
 from api.services.mindmap_service import MindMapService
 from api.services.pre_assessment_service import PreKnowledgeAssessment
 from api.services.progression_service import (
@@ -165,6 +175,13 @@ class EvaluateAssessmentView(APIView):
         custom_study_method = payload.get('custom_study_method', '')
 
         try:
+            mastery_brief = build_learner_mastery_brief(request.user, course)
+            course_concepts = [
+                cc.concept
+                for cc in CourseConcept.objects.filter(course=course).select_related('concept')
+            ]
+            prereq_order = [c.title for c in topological_sort_concepts(course_concepts)]
+
             syllabus_wf = SyllabusGenerator().generate_syllabus(
                 course_name=course.title or course.name,
                 course_description=course.description,
@@ -172,6 +189,8 @@ class EvaluateAssessmentView(APIView):
                 study_method=study_method,
                 custom_study_method=custom_study_method,
                 assessment_result=assessment_dict,
+                mastery_brief=mastery_brief,
+                prerequisite_order=prereq_order,
                 user=request.user,
             )
             syllabus_dict = SyllabusGenerator.syllabus_to_dict(syllabus_wf.value)
@@ -249,7 +268,7 @@ class EvaluateAssessmentView(APIView):
                 review_status=syllabus_wf.review_status,
                 prompt_version=cfg.prompt_version,
             )
-            QuizAttempt.objects.create(
+            diag_attempt = QuizAttempt.objects.create(
                 enrollment=enrollment,
                 attempt_type=QuizAttempt.AttemptType.DIAGNOSTIC,
                 score_percent=assessment_result.knowledge_percentage,
@@ -261,6 +280,34 @@ class EvaluateAssessmentView(APIView):
                 weak_areas=assessment_result.weak_topics,
                 completed_at=timezone.now(),
             )
+            # Phase B (PQA-16): Initialize concept-level mastery from diagnostic evidence.
+            for idx, (qdata, ans_idx) in enumerate(zip(session.questions_data, payload['answers'], strict=True)):
+                topic_label = str(qdata.get('topic') or course.title or 'General')
+                concept = resolve_or_create_concept(
+                    topic_label,
+                    domain=course.category or 'other',
+                    difficulty=str(qdata.get('difficulty_hint') or 'beginner').lower(),
+                )
+                CourseConcept.objects.get_or_create(
+                    course=course, concept=concept, defaults={'order': idx + 1, 'is_core': True},
+                )
+                if ans_idx == 3:
+                    outcome = MasteryEvidence.Outcome.UNCERTAIN
+                elif ans_idx == int(qdata.get('correct_answer_index', -1)):
+                    outcome = MasteryEvidence.Outcome.CORRECT
+                else:
+                    outcome = MasteryEvidence.Outcome.INCORRECT
+                record_mastery_evidence(
+                    user=request.user,
+                    concept=concept,
+                    source_type=MasteryEvidence.SourceType.DIAGNOSTIC,
+                    outcome=outcome,
+                    difficulty=str(qdata.get('difficulty_hint') or 'beginner').lower(),
+                    enrollment=enrollment,
+                    quiz_attempt=diag_attempt,
+                    idempotency_key=f'diag:{session.id}:idx:{idx}',
+                    metadata={'topic': topic_label},
+                )
             ActivityLog.objects.create(
                 user=request.user,
                 activity_type=ActivityLog.ActivityType.COURSE_STARTED,
@@ -409,6 +456,7 @@ class GenerateTopicContentView(APIView):
                 })
 
         topic_desc = get_topic_description_from_syllabus(enrollment, payload['module_id'], topic_name)
+        mastery_brief = build_learner_mastery_brief(request.user, enrollment.course)
         try:
             wf = get_assessment_service().generate_topic_content(
                 enrollment.course.title,
@@ -417,6 +465,7 @@ class GenerateTopicContentView(APIView):
                 enrollment.study_method_preference or 'real_world',
                 topic_desc,
                 system_prompt=enrollment.ai_system_prompt or None,
+                mastery_brief=mastery_brief['prompt_summary'],
                 user=request.user,
             )
         except Exception as exc:
@@ -431,6 +480,8 @@ class GenerateTopicContentView(APIView):
         if not created:
             lesson.content = wf.value
             lesson.save(update_fields=['content', 'updated_at'])
+            mark_lesson_index_stale(lesson)
+        link_lesson_concept(lesson, topic_name, difficulty=module.difficulty_level)
 
         notes_count = Resource.objects.filter(lesson=lesson, resource_type=Resource.ResourceType.NOTES).count()
         Resource.objects.create(
@@ -515,10 +566,10 @@ class GenerateDynamicScriptView(APIView):
                 resource_type=Resource.ResourceType.VIDEO_SCRIPT,
                 title__startswith=f'Dynamic Script: {topic_name}',
             ).order_by('-created_at').first()
-            if existing and isinstance(existing.content_json, dict):
+            if existing and isinstance(existing.content_json, dict) and existing.content_json.get('schema_version') == '2.0':
                 cached = {
                     'lesson_id': lesson.id,
-                    'schema_version': existing.content_json.get('schema_version', '1.0'),
+                    'schema_version': '2.0',
                     'title': existing.content_json.get('title', topic_name),
                     'overview': existing.content_json.get('overview', ''),
                     'blocks': existing.content_json.get('blocks', []),
@@ -528,6 +579,7 @@ class GenerateDynamicScriptView(APIView):
                 return Response(rs.validated_data)
 
         topic_desc = get_topic_description_from_syllabus(enrollment, payload['module_id'], topic_name)
+        mastery_brief = build_learner_mastery_brief(request.user, enrollment.course)
         try:
             script = get_dynamic_script_service().generate_script(
                 course_title=enrollment.course.title,
@@ -535,6 +587,7 @@ class GenerateDynamicScriptView(APIView):
                 topic_description=topic_desc,
                 lesson_content=lesson.content or '',
                 system_prompt=enrollment.ai_system_prompt or None,
+                mastery_brief=mastery_brief['prompt_summary'],
                 user=request.user,
             )
         except Exception as exc:
@@ -542,7 +595,7 @@ class GenerateDynamicScriptView(APIView):
 
         response_data = {
             'lesson_id': lesson.id,
-            'schema_version': script.get('schema_version', '1.0'),
+            'schema_version': script.get('schema_version', '2.0'),
             'title': script['title'],
             'overview': script.get('overview', ''),
             'blocks': script['blocks'],
@@ -581,34 +634,55 @@ class GenerateTopicQuizView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        mastery_brief = build_learner_mastery_brief(request.user, lesson.module.course)
         try:
             quiz = get_assessment_service().generate_topic_quiz(
                 serializer.validated_data['topic_name'],
                 lesson.content,
+                mastery_brief=mastery_brief['prompt_summary'],
                 user=request.user,
             )
         except Exception as exc:
             return ai_error_response(exc)
 
-        saved = [
-            Question.objects.create(
-                course=lesson.module.course,
-                module=lesson.module,
-                lesson=lesson,
-                question_type=Question.QuestionType.TOPIC_QUIZ,
-                difficulty=Question.Difficulty.INTERMEDIATE,
-                question_text=q.question,
-                options=q.options,
-                correct_answer_index=q.correct_answer_index,
-                explanation=q.explanation,
-                is_generated=True,
+        default_concept = link_lesson_concept(lesson, serializer.validated_data['topic_name'], difficulty=lesson.module.difficulty_level)
+        saved = []
+        for q in quiz.questions:
+            c_obj = (
+                resolve_or_create_concept(q.concept_tag, domain=lesson.module.course.category or 'other', difficulty=lesson.module.difficulty_level)
+                if q.concept_tag.strip()
+                else default_concept
             )
-            for q in quiz.questions
-        ]
+            CourseConcept.objects.get_or_create(
+                course=lesson.module.course,
+                concept=c_obj,
+                defaults={'order': CourseConcept.objects.filter(course=lesson.module.course).count() + 1, 'is_core': False},
+            )
+            saved.append(
+                Question.objects.create(
+                    course=lesson.module.course,
+                    module=lesson.module,
+                    lesson=lesson,
+                    primary_concept=c_obj,
+                    concept_slug=c_obj.slug,
+                    question_type=Question.QuestionType.TOPIC_QUIZ,
+                    difficulty=Question.Difficulty.INTERMEDIATE,
+                    question_text=q.question,
+                    options=q.options,
+                    correct_answer_index=q.correct_answer_index,
+                    explanation=q.explanation,
+                    is_generated=True,
+                )
+            )
         # SECURITY: Never return correct_answer_index or explanation before submission.
         return Response({
             'questions': [
-                {'id': dbq.id, 'question': dbq.question_text, 'options': dbq.options}
+                {
+                    'id': dbq.id,
+                    'question': dbq.question_text,
+                    'options': dbq.options,
+                    'concept_slug': dbq.concept_slug,
+                }
                 for dbq in saved
             ]
         })
@@ -726,6 +800,37 @@ class EvaluateTopicQuizView(APIView):
                 QuizAnswer(attempt=attempt, question=q, selected_option_index=sel_idx, is_correct=is_c)
                 for q, sel_idx, is_c in records
             ])
+            # Phase B (PQA-16): Update concept-level mastery deterministically from quiz evidence.
+            concept_updates = []
+            fallback_concept = link_lesson_concept(lesson, lesson.title, difficulty=module.difficulty_level) if lesson else None
+            for q, sel_idx, is_c in records:
+                target_concept = q.primary_concept or fallback_concept
+                if target_concept is None:
+                    continue
+                outcome = (
+                    MasteryEvidence.Outcome.CORRECT if is_c
+                    else (MasteryEvidence.Outcome.UNANSWERED if sel_idx is None else MasteryEvidence.Outcome.INCORRECT)
+                )
+                _, mastery, _ = record_mastery_evidence(
+                    user=request.user,
+                    concept=target_concept,
+                    source_type=MasteryEvidence.SourceType.TOPIC_QUIZ,
+                    outcome=outcome,
+                    difficulty=q.difficulty,
+                    enrollment=enrollment,
+                    lesson=lesson,
+                    quiz_attempt=attempt,
+                    question=q,
+                    idempotency_key=f'quiz:{attempt.id}:q:{q.id}',
+                )
+                concept_updates.append({
+                    'concept_slug': target_concept.slug,
+                    'title': target_concept.title,
+                    'state': mastery.state,
+                    'mastery_score': float(mastery.mastery_score),
+                    'confidence': float(mastery.confidence),
+                })
+
             # PQA-01: Mastery gating — failed quizzes NEVER mark lessons/modules mastered or unlock next module.
             prog = record_topic_quiz_result(
                 enrollment=enrollment,
@@ -755,6 +860,7 @@ class EvaluateTopicQuizView(APIView):
             'attempts_count': prog['attempts_count'],
             'best_quiz_score': prog['best_quiz_score'],
             'achievements_awarded': prog['achievements_awarded'],
+            'concept_updates': concept_updates,
             'weak_areas': weak_areas,
         }
         return Response({'evaluation': evaluation, 'progress_updated': True})
@@ -811,6 +917,39 @@ class GenerateRemediationContentView(APIView):
         if not lesson:
             return Response({'error': 'Lesson not found.'}, status=status.HTTP_404_NOT_FOUND)
 
+        normalized_weak = sorted({w.strip().lower() for w in payload['weak_areas'] if w.strip()})
+        dedup_hash = hashlib.sha256(f"{enrollment.id}:{lesson.id}:{'|'.join(normalized_weak)}".encode('utf-8')).hexdigest()
+
+        # Deduplicate open remediation plans for identical weak areas (prevents duplicate Gemini calls!).
+        existing_rec = RemediationRecord.objects.filter(
+            user=request.user,
+            enrollment=enrollment,
+            lesson=lesson,
+            dedup_hash=dedup_hash,
+            status__in=[RemediationRecord.Status.OPEN, RemediationRecord.Status.PRACTICING],
+        ).first()
+        if existing_rec and not request.data.get('regenerate'):
+            follow_qs = Question.objects.filter(id__in=(existing_rec.follow_up_question_ids or []))
+            return Response({
+                'remediation_record_id': existing_rec.id,
+                'remediation_notes': [
+                    {
+                        'sub_topic': existing_rec.concept.title if existing_rec.concept else payload['topic_name'],
+                        'content': existing_rec.alternative_explanation,
+                        'worked_example': existing_rec.worked_example,
+                        'likely_misconception': existing_rec.likely_misconception,
+                        'uncertainty_note': existing_rec.uncertainty_note,
+                    }
+                ],
+                'follow_up_questions': [
+                    {'id': q.id, 'question': q.question_text, 'options': q.options, 'concept_slug': q.concept_slug}
+                    for q in follow_qs
+                ],
+                'cached': True,
+                'review_status': 'approved',
+            })
+
+        mastery_brief = build_learner_mastery_brief(request.user, enrollment.course)
         try:
             wf = get_assessment_service().generate_remediation_content(
                 enrollment.course.title,
@@ -818,6 +957,7 @@ class GenerateRemediationContentView(APIView):
                 payload['weak_areas'],
                 lesson.content or '',
                 system_prompt=enrollment.ai_system_prompt or None,
+                mastery_brief=mastery_brief['prompt_summary'],
                 user=request.user,
             )
         except Exception as exc:
@@ -828,13 +968,60 @@ class GenerateRemediationContentView(APIView):
         data['review_status'] = wf.review_status
         data['review_feedback'] = wf.feedback
 
-        # PQA-15: Persist targeted remediation notes in MySQL Resource (versioned per lesson)
+        lesson_concept = link_lesson_concept(lesson, payload['topic_name'], difficulty=lesson.module.difficulty_level)
+        # Persist follow-up practice questions server-side (strip answer keys before browser response!)
+        saved_follow_ups = []
+        for fq in wf.value.follow_up_questions:
+            fc = (
+                resolve_or_create_concept(fq.concept_tag, domain=enrollment.course.category or 'other', difficulty=lesson.module.difficulty_level)
+                if fq.concept_tag.strip()
+                else lesson_concept
+            )
+            saved_follow_ups.append(
+                Question.objects.create(
+                    course=enrollment.course,
+                    module=lesson.module,
+                    lesson=lesson,
+                    primary_concept=fc,
+                    concept_slug=fc.slug,
+                    question_type=Question.QuestionType.TOPIC_QUIZ,
+                    difficulty=Question.Difficulty.INTERMEDIATE,
+                    question_text=fq.question,
+                    options=fq.options,
+                    correct_answer_index=fq.correct_answer_index,
+                    explanation=fq.explanation,
+                    is_generated=True,
+                )
+            )
+
+        notes_list = data.get('remediation_notes', [])
+        first_note = notes_list[0] if notes_list else {}
+        rem_record = RemediationRecord.objects.create(
+            user=request.user,
+            enrollment=enrollment,
+            lesson=lesson,
+            concept=lesson_concept,
+            status=RemediationRecord.Status.OPEN,
+            evidence_summary=f"Targeted review for {len(payload['weak_areas'])} missed area(s).",
+            weak_areas=payload['weak_areas'],
+            likely_misconception=first_note.get('likely_misconception', ''),
+            uncertainty_note=(
+                first_note.get('uncertainty_note', '')
+                or ('Single miss does not establish a fixed misconception.' if len(payload['weak_areas']) <= 1 else '')
+            ),
+            alternative_explanation='\n\n'.join(n.get('content', '') for n in notes_list),
+            worked_example='\n\n'.join(n.get('worked_example', '') for n in notes_list if n.get('worked_example')),
+            follow_up_question_ids=[q.id for q in saved_follow_ups],
+            dedup_hash=dedup_hash,
+        )
+
+        # PQA-15: Also keep Resource(resource_type='remediation') populated for TopicPage hydration.
         rem_count = Resource.objects.filter(
             lesson=lesson, resource_type=Resource.ResourceType.REMEDIATION,
         ).count()
         combined_md = '\n\n'.join(
             f"### {item['sub_topic']}\n\n{item['content']}"
-            for item in data.get('remediation_notes', [])
+            for item in notes_list
         )
         res_obj = Resource.objects.create(
             lesson=lesson,
@@ -843,8 +1030,9 @@ class GenerateRemediationContentView(APIView):
             content_text=combined_md,
             content_json={
                 'version': rem_count + 1,
+                'remediation_record_id': rem_record.id,
                 'weak_areas': payload['weak_areas'],
-                'remediation_notes': data.get('remediation_notes', []),
+                'remediation_notes': notes_list,
                 'review_status': wf.review_status,
                 'review_feedback': wf.feedback,
             },
@@ -857,9 +1045,15 @@ class GenerateRemediationContentView(APIView):
             activity_type=ActivityLog.ActivityType.REMEDIATION_GENERATED,
             title=f"Generated review notes for {payload['topic_name']}",
             description=f"Saved targeted remediation for {len(payload['weak_areas'])} weak area(s).",
-            metadata={'lesson_id': lesson.id, 'resource_id': res_obj.id, 'version': rem_count + 1},
+            metadata={'lesson_id': lesson.id, 'resource_id': res_obj.id, 'remediation_record_id': rem_record.id, 'version': rem_count + 1},
         )
+        data['remediation_record_id'] = rem_record.id
+        data['follow_up_questions'] = [
+            {'id': q.id, 'question': q.question_text, 'options': q.options, 'concept_slug': q.concept_slug}
+            for q in saved_follow_ups
+        ]
         data['resource_id'] = res_obj.id
         data['version'] = rem_count + 1
+        data['cached'] = False
         data['created_at'] = res_obj.created_at
         return Response(data)

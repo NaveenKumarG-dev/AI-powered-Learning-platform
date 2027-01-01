@@ -17,6 +17,7 @@ class DynamicScriptService:
         topic_description: str = '',
         lesson_content: str = '',
         system_prompt: str | None = None,
+        mastery_brief: str = '',
         *,
         user=None,
     ) -> dict[str, Any]:
@@ -26,13 +27,14 @@ class DynamicScriptService:
                 'course_title': course_title[:200],
                 'topic_name': topic_name[:200],
                 'topic_description': topic_description[:1000] or 'N/A',
+                'mastery_brief': (mastery_brief or 'No prior concept mastery recorded.')[:1000],
                 'lesson_content': lesson_content[:4000] or 'N/A',
                 'style_guidance': (system_prompt or '')[:1200],
             },
             DynamicScriptOutput,
             activity_type='dynamic_script',
             user=user,
-            temperature=0.3,
+            temperature=0.25,
             max_output_tokens=3072,
             metadata={'topic_name': topic_name[:120]},
         )

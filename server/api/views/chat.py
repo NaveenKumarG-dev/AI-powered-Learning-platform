@@ -58,6 +58,8 @@ class ChatWithContextView(APIView):
                 chat_history=chat_history,
                 user=request.user,
                 scope=payload.get('scope', 'course'),
+                tutor_mode=payload.get('tutor_mode', 'explain'),
+                difficulty_override=payload.get('difficulty_override', 'auto'),
             )
         except Exception as exc:
             return ai_error_response(exc)
@@ -67,12 +69,16 @@ class ChatWithContextView(APIView):
             role=ChatHistory.Role.USER,
             content=payload['message'],
             topic_name=topic_name,
+            tutor_mode=rag_result.get('tutor_mode', 'explain'),
+            rewritten_query=rag_result.get('rewritten_query', ''),
         )
         ChatHistory.objects.create(
             enrollment=enrollment,
             role=ChatHistory.Role.ASSISTANT,
             content=rag_result['response'],
             topic_name=topic_name,
+            tutor_mode=rag_result.get('tutor_mode', 'explain'),
+            rewritten_query=rag_result.get('rewritten_query', ''),
             citations=rag_result.get('citations', []),
         )
 
