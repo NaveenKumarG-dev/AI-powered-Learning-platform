@@ -1,24 +1,19 @@
 """Tests for LangChain + Gemini orchestration, server-authoritative grading, RAG, and AI safety."""
 
-from unittest.mock import patch
+import os
+import tempfile
 
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
 from api.models import (
-    Course,
-    DiagnosticSession,
-    DocumentChunk,
     Enrollment,
-    Lesson,
-    Module,
-    PersonalizedSyllabus,
     Question,
     TokenUsage,
 )
 from api.services.ai import set_test_embeddings, set_test_llm
 from api.services.ai.eval import run_builtin_offline_eval
-from api.services.ai.rag import answer_with_rag, index_lesson_content, retrieve_relevant_chunks
+from api.services.ai.rag import index_lesson_content, retrieve_relevant_chunks
 from api.services.ai.schemas import PreAssessmentQuestion
 from api.services.ai.workflows import review_candidate, run_validated_workflow
 from api.services.video_generator import VideoGeneratorService, _is_public_ip, safe_download_image
@@ -236,7 +231,7 @@ class LangChainGeminiAndRAGTests(TestCase):
         self.assertIn('Content-Security-Policy', html_out)
         self.assertFalse(_is_public_ip('127.0.0.1'))
         self.assertFalse(_is_public_ip('169.254.169.254'))
-        self.assertFalse(safe_download_image('http://127.0.0.1/secret.png', '/tmp/nope.png'))
+        self.assertFalse(safe_download_image('http://127.0.0.1/secret.png', os.path.join(tempfile.gettempdir(), 'nope.png')))
 
     def test_topic_quiz_evaluate_cross_course_blocked(self):
         other_q = Question.objects.create(

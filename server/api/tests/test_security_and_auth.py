@@ -1,17 +1,21 @@
 """Security, authentication, RBAC, and cross-user isolation tests."""
 
+import hashlib
+import os
+import tempfile
+from datetime import timedelta
+
 from django.conf import settings
 from django.core import mail
 from django.test import TestCase, override_settings
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
 
 from api.models import (
-    Course,
     CoursePlanningTask,
     Enrollment,
-    Lesson,
-    Module,
+    PasswordResetToken,
     Question,
     VideoTask,
 )
@@ -194,3 +198,83 @@ class AuthAndSecurityTests(TestCase):
         self.assertEqual(res.status_code, 200)
         for c in res.data['curricula']:
             self.assertNotIn('id', c)
+
+    def test_protected_media_ownership_authorization(self):
+        with tempfile.TemporaryDirectory() as media_dir:
+            rel_b = 'videos/bob_private/final.mp4'
+            full_b = os.path.join(media_dir, 'videos', 'bob_private', 'final.mp4')
+            os.makedirs(os.path.dirname(full_b), exist_ok=True)
+            with open(full_b, 'wb') as f:
+                f.write(b'fake-mp4-bytes')
+            orphan_rel = 'videos/orphan/unlinked.mp4'
+            orphan_full = os.path.join(media_dir, 'videos', 'orphan', 'unlinked.mp4')
+            os.makedirs(os.path.dirname(orphan_full), exist_ok=True)
+            with open(orphan_full, 'wb') as f:
+                f.write(b'orphan')
+
+            VideoTask.objects.create(owner=self.user_b, topic='Private', video_file=rel_b)
+
+            with override_settings(MEDIA_ROOT=media_dir):
+                # Cross-user access denied (404 avoids existence oracle)
+                self._auth(self.user_a)
+                self.assertEqual(self.client.get(f'/api/media/{rel_b}').status_code, 404)
+                # Unlinked orphan file denied for non-staff
+                self.assertEqual(self.client.get(f'/api/media/{orphan_rel}').status_code, 404)
+                # Owner allowed
+                self._auth(self.user_b)
+                r_owner = self.client.get(f'/api/media/{rel_b}')
+                self.assertEqual(r_owner.status_code, 200)
+                for closer in getattr(r_owner, '_resource_closers', []):
+                    closer()
+                # Staff allowed
+                self._auth(self.admin)
+                r_admin = self.client.get(f'/api/media/{rel_b}')
+                self.assertEqual(r_admin.status_code, 200)
+                for closer in getattr(r_admin, '_resource_closers', []):
+                    closer()
+
+    def test_cookie_refresh_rejects_cross_site_csrf(self):
+        reg = self.client.post('/api/auth/register/', {
+            'email': 'csrf@example.com',
+            'first_name': 'Csrf',
+            'last_name': 'User',
+            'password': 'StrongPassword!99',
+            'password2': 'StrongPassword!99',
+        }, format='json')
+        self.client.cookies[settings.AUTH_REFRESH_COOKIE_NAME] = reg.cookies[settings.AUTH_REFRESH_COOKIE_NAME].value
+
+        # Untrusted cross-site Origin rejected
+        bad_origin = self.client.post('/api/auth/token/refresh/', HTTP_ORIGIN='https://evil.example')
+        self.assertEqual(bad_origin.status_code, 403)
+        # Cross-site Sec-Fetch-Site rejected
+        bad_fetch = self.client.post('/api/auth/token/refresh/', HTTP_SEC_FETCH_SITE='cross-site')
+        self.assertEqual(bad_fetch.status_code, 403)
+        # Trusted origin allowed
+        with override_settings(CORS_ALLOWED_ORIGINS=['http://localhost:5173']):
+            ok = self.client.post('/api/auth/token/refresh/', HTTP_ORIGIN='http://localhost:5173')
+            self.assertEqual(ok.status_code, 200)
+
+    def test_password_reset_token_expiry_enforced(self):
+        raw_tok = 'expired-token-value-1234567890'
+        PasswordResetToken.objects.create(
+            user=self.user_a,
+            token_hash=hashlib.sha256(raw_tok.encode('utf-8')).hexdigest(),
+            expires_at=timezone.now() - timedelta(minutes=5),
+        )
+        res = self.client.post('/api/auth/password-reset/confirm/', {
+            'token': raw_tok,
+            'new_password': 'NewStrongPassword!12',
+            'confirm_password': 'NewStrongPassword!12',
+        }, format='json')
+        self.assertEqual(res.status_code, 400)
+
+    def test_admin_stats_pagination_and_validation(self):
+        self._auth(self.admin)
+        p1 = self.client.get('/api/admin/stats/', {'page': 1, 'page_size': 2})
+        self.assertEqual(p1.status_code, 200)
+        self.assertEqual(len(p1.data['users']), 2)
+        self.assertEqual(p1.data['pagination']['page'], 1)
+        self.assertEqual(p1.data['pagination']['page_size'], 2)
+        self.assertGreaterEqual(p1.data['pagination']['total'], 3)
+        bad = self.client.get('/api/admin/stats/', {'page': 'abc'})
+        self.assertEqual(bad.status_code, 400)
