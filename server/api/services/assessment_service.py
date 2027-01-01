@@ -1,19 +1,15 @@
-"""Topic content, quiz, remediation, roadmap refinement, and personalization service."""
+"""Topic content, quiz, remediation, and personalization service."""
 
-import json
 import logging
-from typing import Any
 
 from api.services.ai import invoke_structured, invoke_text
 from api.services.ai.prompts import (
-    REFINE_ROADMAP_PROMPT,
     REMEDIATION_PROMPT,
     SYSTEM_PROMPT_PERSONALIZATION_PROMPT,
     TOPIC_CONTENT_PROMPT,
     TOPIC_QUIZ_PROMPT,
 )
 from api.services.ai.schemas import (
-    RefinedRoadmapOutput,
     RemediationOutput,
     TopicQuizOutput,
 )
@@ -161,31 +157,6 @@ class AssessmentService:
             user_requirements=style_guidance[:1000],
             user=user,
         )
-
-    def refine_roadmap(
-        self,
-        course_name: str,
-        remaining_topics: list[dict[str, str]],
-        weak_areas: list[str],
-        *,
-        user=None,
-    ) -> dict[str, Any]:
-        if not remaining_topics:
-            return {'topics': []}
-        refined, _ = invoke_structured(
-            REFINE_ROADMAP_PROMPT,
-            {
-                'course_name': course_name[:200],
-                'remaining_topics': json.dumps(remaining_topics[:15]),
-                'weak_areas': json.dumps([w[:200] for w in weak_areas[:10]]),
-            },
-            RefinedRoadmapOutput,
-            activity_type='assessment',
-            user=user,
-            temperature=0.15,
-            max_output_tokens=1024,
-        )
-        return refined.model_dump()
 
 
 _assessment_service: AssessmentService | None = None

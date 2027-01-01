@@ -5,7 +5,7 @@ Workflow:
 2. validating: Pydantic enforces schema + >=3 distinct scene types (1 bounded retry).
 3. synthesizing_audio: Gemini TTS synthesizes every narration beat, measuring exact `ffprobe` durations.
 4. rendering: Chromium renders one crisp 1920x1080 PNG per progressive reveal beat (KaTeX,
-   Pygments, Matplotlib 300-DPI, SVG flow), builds FFmpeg beat clips + scene fades,
+   Pygments, Matplotlib 180-DPI, SVG flow), builds FFmpeg beat clips + scene fades,
    and emits WebVTT captions, SRT, chapters, and synced transcript.
 5. final_validation: Automated QA checks diversity, blank frames, DOM overflow, MP4 streams,
    A/V duration delta, silence ratio, and VTT captions.
@@ -30,7 +30,7 @@ from api.services.tts_service import create_silence_wav, get_tts_service
 
 from .renderer import FRAME_H, FRAME_W, build_scene_html, render_frames_batch
 from .schemas import VideoStoryboard, VideoStoryboardLLM
-from .validator import build_quality_report, check_frame_not_blank
+from .validator import build_quality_report, check_frame_not_blank, validate_storyboard_semantics
 
 logger = logging.getLogger(__name__)
 
@@ -143,26 +143,40 @@ class EducationalVideoPipeline:
         theme: str = 'editorial_warm',
         target_scenes: int = 5,
     ) -> dict[str, Any]:
-        """Generate & validate diverse VideoStoryboard JSON via LangChain + Gemini."""
-        raw_sb, _ = invoke_structured(
-            VIDEO_STORYBOARD_PROMPT,
-            {
-                'topic': topic[:160],
-                'difficulty': difficulty,
-                'mastery_summary': (mastery_summary or 'No prior concept mastery recorded.')[:600],
-                'preferred_theme': theme,
-                'target_scenes': max(4, min(7, int(target_scenes))),
-                'content': (lesson_content or topic)[:6500],
-            },
-            VideoStoryboardLLM,
-            activity_type='video_generation',
-            user=self.user,
-            temperature=0.3,
-            max_output_tokens=6144,
-        )
-        # Re-validate locally through strict VideoStoryboard (bounds + >=3 distinct scene types)
-        validated = VideoStoryboard.model_validate(raw_sb.model_dump())
-        return validated.model_dump()
+        """Generate & validate diverse VideoStoryboard JSON with semantic consistency check (1 retry)."""
+        last_sb: dict[str, Any] | None = None
+        retry_note = ''
+        for attempt in range(2):
+            raw_sb, _ = invoke_structured(
+                VIDEO_STORYBOARD_PROMPT,
+                {
+                    'topic': topic[:160],
+                    'difficulty': difficulty,
+                    'mastery_summary': (mastery_summary or 'No prior concept mastery recorded.')[:600],
+                    'preferred_theme': theme,
+                    'target_scenes': max(4, min(7, int(target_scenes))),
+                    'content': ((lesson_content or topic)[:6200] + retry_note),
+                },
+                VideoStoryboardLLM,
+                activity_type='video_generation',
+                user=self.user,
+                temperature=0.3 if attempt == 0 else 0.15,
+                max_output_tokens=6144,
+            )
+            validated = VideoStoryboard.model_validate(raw_sb.model_dump())
+            last_sb = validated.model_dump()
+            sem = validate_storyboard_semantics(last_sb)
+            if sem['passed'] and not sem['warnings']:
+                return last_sb
+            feedback_items = sem['issues'] + sem['warnings']
+            logger.info('Storyboard semantic check (attempt %d): %s', attempt + 1, feedback_items)
+            if sem['passed'] and attempt == 1:
+                return last_sb
+            retry_note = (
+                '\n\n[FIX THESE CONSISTENCY ISSUES BEFORE FINALIZING]: '
+                + '; '.join(feedback_items)[:400]
+            )
+        return last_sb or {}
 
     def run(
         self,
@@ -193,6 +207,7 @@ class EducationalVideoPipeline:
         self._check_cancel()
 
         scenes = storyboard['scenes']
+        semantic_report = validate_storyboard_semantics(storyboard)
         self._emit(
             'validating', 18,
             f'Validated {len(scenes)} scenes across {len({s["scene_type"] for s in scenes})} visual layouts.',
@@ -350,6 +365,7 @@ class EducationalVideoPipeline:
                 mp4_path=final_mp4,
                 vtt_text=vtt_text,
                 expected_duration_seconds=cursor,
+                semantic_report=semantic_report,
             )
             qa_report['total_generation_seconds'] = round(time.perf_counter() - t_start, 2)
             qa_report['tts_model'] = tts_model_used

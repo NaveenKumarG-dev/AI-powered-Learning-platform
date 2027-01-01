@@ -222,15 +222,6 @@ class MindMapOutput(BaseModel):
     branches: list[MindMapBranch] = Field(..., min_length=2, max_length=10)
 
 
-class RoadmapTopicItem(BaseModel):
-    topic_name: str = Field(..., min_length=2, max_length=120)
-    level: Literal['beginner', 'intermediate', 'advanced']
-
-
-class RefinedRoadmapOutput(BaseModel):
-    topics: list[RoadmapTopicItem] = Field(..., min_length=1, max_length=15)
-
-
 class WorkedExampleBlock(BaseModel):
     type: Literal['worked_example'] = 'worked_example'
     prompt: str = Field(..., min_length=3, max_length=400)

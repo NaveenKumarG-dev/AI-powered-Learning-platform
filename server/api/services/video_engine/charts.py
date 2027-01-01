@@ -1,4 +1,4 @@
-"""Deterministic 300-DPI Matplotlib chart generator with AST-safe math evaluation.
+"""Deterministic 180-DPI Matplotlib chart generator with AST-safe math evaluation.
 
 SECURITY: NEVER calls Python ``eval()`` or ``exec()`` on LLM-provided expressions.
 Only whitelisted AST arithmetic operators and math functions over ``x`` are allowed.

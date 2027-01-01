@@ -69,6 +69,11 @@ class VideoScene(BaseModel):
     title: str = Field(..., min_length=2, max_length=120)
     narration_beats: list[NarrationBeat] = Field(..., min_length=1, max_length=4)
 
+    # Shared visual-narration source of truth (Phase E4)
+    visual_analogy: str = Field(default='', max_length=240)
+    canonical_symbols: list[str] = Field(default_factory=list, max_length=6)
+    key_facts: list[str] = Field(default_factory=list, max_length=5)
+
     # title_intro / concept_definition
     subtitle: str = Field(default='', max_length=200)
     learning_objective: str = Field(default='', max_length=240)
@@ -209,6 +214,9 @@ class _LLMScene(BaseModel):
     chapter_title: str
     title: str
     narration_beats: list[_LLMBeat]
+    visual_analogy: str = ''
+    canonical_symbols: list[str] = Field(default_factory=list)
+    key_facts: list[str] = Field(default_factory=list)
     subtitle: str = ''
     learning_objective: str = ''
     prerequisites: list[str] = Field(default_factory=list)

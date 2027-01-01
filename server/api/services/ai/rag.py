@@ -33,24 +33,40 @@ CHUNK_SIZE = 700
 CHUNK_OVERLAP = 120
 DEFAULT_TOP_K = 4
 MIN_SIMILARITY = 0.15
-LEXICAL_BOOST_WEIGHT = 0.08
+# Phase E4 ablation (24-chunk, 5-domain corpus, dev + held-out): pure dense cosine
+# outperformed lexical boost (dev R@1 1.0 vs 0.875; held-out R@1 1.0 vs 0.9375).
+# Keep lexical_weight configurable for opt-in hybrid experiments.
+LEXICAL_BOOST_WEIGHT = 0.0
 DEDUP_JACCARD_THRESHOLD = 0.85
 
 _TOKEN_RE = re.compile(r'[a-z0-9_²³]+')
 
 
-def _repair_json_latex_escapes(text: str) -> str:
-    """Restore LaTeX commands corrupted when JSON structured outputs emit single backslashes (e.g. \\frac -> \\x0crac)."""
-    if not text:
-        return text
-    fixed = text.replace('\x0crac', '\\frac').replace('\x0corall', '\\forall')
-    fixed = re.sub(r'\x08(eta|egin|ar|f|old|inom|ig)', r'\\b\1', fixed)
-    fixed = re.sub(r'\r(ight|ho|angle)', r'\\r\1', fixed)
-    fixed = re.sub(r'\t(hinspace|imes|heta|ext|au|riangle|o\b)', r'\\t\1', fixed)
-    fixed = re.sub(r'\n(mid|eq|ot|abla|eg|u\b|atural)', r'\\n\1', fixed)
+_MATH_SPAN_RE = re.compile(r'(\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|\$[^\$\n]+?\$)')
+
+
+def _repair_math_span(span: str) -> str:
+    """Repair JSON-corrupted LaTeX commands strictly INSIDE math delimiters (IND-09)."""
+    fixed = span.replace('\x0crac', '\\frac').replace('\x0corall', '\\forall')
+    fixed = re.sub(r'\x08(eta|egin|ar|f|old|inom|ig)\b', r'\\b\1', fixed)
+    fixed = re.sub(r'\r(ight|ho|angle)\b', r'\\r\1', fixed)
+    fixed = re.sub(r'\t(hinspace|imes|heta|ext|au|riangle|o)\b', r'\\t\1', fixed)
+    fixed = re.sub(r'\n(mid|eq|ot|abla|eg|u|atural)\b', r'\\n\1', fixed)
     # In conditional probability notation P(A \nmid B), Gemini occasionally emits \nmid instead of \mid.
     fixed = re.sub(r'(P\([^)$\n]{1,40})\\nmid\b', r'\1\\mid', fixed)
     return fixed
+
+
+def _repair_json_latex_escapes(text: str) -> str:
+    """Restore corrupted LaTeX commands strictly inside math spans without corrupting prose."""
+    if not text:
+        return text
+    # Also repair control characters (\x0c, \x08) that never belong in prose, only for known LaTeX cmds.
+    fixed = text.replace('\x0crac', '\\frac').replace('\x0corall', '\\forall')
+    fixed = re.sub(r'\x08(eta|egin|ar|f|old|inom|ig)\b', r'\\b\1', fixed)
+    # Only touch literal \n/\t/\r command prefixes inside explicit math delimiters so prose
+    # like "First line\nmidway through" or "\nequality holds" is NEVER corrupted.
+    return _MATH_SPAN_RE.sub(lambda m: _repair_math_span(m.group(0)), fixed)
 _FOLLOWUP_CUE_RE = re.compile(
     r'\b(it|its|they|them|their|that|this|those|these|both|compare|difference|why|how so|elaborate|another example|explain more)\b',
     re.IGNORECASE,
@@ -172,6 +188,8 @@ def index_lesson_content(lesson, *, user=None, max_retries: int = 2) -> int:
                     embedding_model=emb_model,
                     defaults={
                         'course_id': lesson.module.course_id,
+                        'enrollment_id': lesson.enrollment_id or lesson.module.enrollment_id,
+                        'is_quarantined': bool(lesson.is_quarantined or lesson.module.is_quarantined),
                         'module_id': lesson.module_id,
                         'topic_name': lesson.title,
                         'content': chunks[idx],
@@ -341,6 +359,7 @@ def retrieve_relevant_chunks(
 ) -> list[RetrievedChunk]:
     """Access-filtered hybrid vector retrieval strictly scoped to ``enrollment.course_id``."""
     from django.conf import settings
+    from django.db.models import Q
 
     from api.models import DocumentChunk, Lesson
 
@@ -356,9 +375,14 @@ def retrieve_relevant_chunks(
             except Exception as exc:
                 logger.warning('On-demand RAG indexing failed for lesson=%s (%s)', lesson.id, exc.__class__.__name__)
 
+    # IND-01: Strict SQL isolation — retrieve ONLY this enrollment's private chunks plus
+    # explicitly public non-quarantined catalog template chunks (enrollment IS NULL).
     qs = DocumentChunk.objects.filter(
         course_id=enrollment.course_id,
         embedding_model=cfg.embedding_model,
+        is_quarantined=False,
+    ).filter(
+        Q(enrollment_id=enrollment.id) | Q(enrollment__isnull=True),
     )
     if scope == 'lesson' and lesson is not None:
         qs = qs.filter(lesson_id=lesson.id)
@@ -372,7 +396,22 @@ def retrieve_relevant_chunks(
         if current_lesson_boost is None
         else float(current_lesson_boost)
     )
+    import time as _time
+    _t0 = _time.perf_counter()
     query_vec = get_embeddings(model=cfg.embedding_model).embed_query(query)
+    _lat_ms = int((_time.perf_counter() - _t0) * 1000)
+    persist_token_usage(
+        user=enrollment.user,
+        activity_type='embedding',
+        provider=cfg.provider,
+        model_name=cfg.embedding_model,
+        prompt_version=cfg.prompt_version,
+        input_tokens=max(1, len(query or '') // 4),
+        output_tokens=0,
+        latency_ms=_lat_ms,
+        is_estimated=True,
+        metadata={'step': 'query_embed', 'enrollment_id': enrollment.id},
+    )
     return cosine_rank(
         query_vec,
         candidates,

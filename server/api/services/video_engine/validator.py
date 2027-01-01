@@ -90,6 +90,134 @@ def validate_vtt_content(vtt_text: str) -> dict[str, Any]:
     return {'valid': has_header and cue_count > 0, 'cue_count': cue_count, 'has_header': has_header}
 
 
+_ANALOGY_FAMILIES: dict[str, tuple[str, ...]] = {
+    'terrain_descent': ('ball', 'marble', 'bowl', 'valley', 'hill', 'downhill', 'mountain', 'slope'),
+    'traffic_route': ('highway', 'traffic', 'road', 'gps', 'detour'),
+    'kitchen_recipe': ('kitchen', 'recipe', 'cooking', 'chef', 'baking'),
+    'water_flow': ('river', 'waterfall', 'plumbing', 'faucet'),
+    'lock_key': ('lock', 'key', 'padlock'),
+    'library_books': ('library', 'bookshelf', 'filing cabinet'),
+    'factory_line': ('factory', 'assembly line', 'conveyor'),
+    'mail_post': ('mailman', 'postman', 'post office', 'envelope'),
+    'detective_clue': ('detective', 'fingerprint'),
+}
+
+_FUNC_NOTATION_RE = re.compile(r'\b([fghJL])\s*\(\s*([a-zθw])\s*\)')
+
+
+def _matched_analogy_families(text: str) -> set[str]:
+    low = (text or '').lower()
+    matched: set[str] = set()
+    for family, keywords in _ANALOGY_FAMILIES.items():
+        if any(re.search(rf'\b{re.escape(kw)}\b', low) for kw in keywords):
+            matched.add(family)
+    return matched
+
+
+def _extract_meaningful_words(text: str) -> set[str]:
+    stop = {
+        'that', 'this', 'with', 'from', 'into', 'like', 'just', 'your', 'have',
+        'more', 'than', 'when', 'where', 'what', 'which', 'their', 'about',
+        'would', 'could', 'should', 'because', 'through', 'while', 'over',
+    }
+    return {w for w in re.findall(r'[a-z]{4,}', (text or '').lower()) if w not in stop}
+
+
+def validate_storyboard_semantics(storyboard: dict[str, Any]) -> dict[str, Any]:
+    """Validate visual-vs-narration consistency, notation stability, and summary structure (Phase E4)."""
+    scenes = storyboard.get('scenes', []) or []
+    issues: list[str] = []
+    warnings: list[str] = []
+
+    # 1. Final summary presence for storyboards with >=5 scenes
+    if len(scenes) >= 5 and scenes[-1].get('scene_type') != 'summary_takeaways':
+        warnings.append(
+            f"Final scene is '{scenes[-1].get('scene_type')}' instead of 'summary_takeaways'."
+        )
+
+    # 2. Notation consistency across equation, plot, and worked_example scenes
+    seen_funcs: list[tuple[str, str, str]] = []  # (scene_id, func, var)
+    for scene in scenes:
+        sid = scene.get('scene_id', '?')
+        stype = scene.get('scene_type', '')
+        narration = ' '.join(b.get('text', '') for b in (scene.get('narration_beats') or []))
+        if stype in ('equation_derivation', 'math_plot', 'worked_example'):
+            visual_blobs: list[str] = []
+            for st in scene.get('steps') or []:
+                visual_blobs.extend([st.get('label', ''), st.get('latex', ''), st.get('note', '')])
+            for ser in scene.get('series') or []:
+                visual_blobs.extend([ser.get('label', ''), ser.get('expr', '')])
+            for ws in scene.get('worked_steps') or []:
+                visual_blobs.extend([ws.get('heading', ''), ws.get('detail', '')])
+            visual_blobs.append(scene.get('problem_statement', ''))
+            blob = ' '.join(visual_blobs)
+            for fn, var in _FUNC_NOTATION_RE.findall(blob):
+                seen_funcs.append((sid, fn, var))
+                break  # record primary notation per scene
+        # Flag explicit CRISPR misleading shorthand in narration or visuals
+        combined_low = (
+            narration + ' ' + str(scene.get('formal_statement', '')) + ' ' + str(scene.get('outcome_note', ''))
+        ).lower()
+        if 'crispr' in combined_low and re.search(r'\b(deletes?|erases?)\s+(bad|defective|harmful)\s+dna\b', combined_low):
+            issues.append(
+                f"{sid}: Imprecise CRISPR phrasing detected ('deletes bad DNA'); describe guided cutting and cellular repair pathways."
+            )
+
+    if len({(fn, var) for _, fn, var in seen_funcs}) > 1:
+        all_narration = ' '.join(
+            ' '.join(b.get('text', '') for b in (s.get('narration_beats') or []))
+            for s in scenes
+        ).lower()
+        explained_rename = any(
+            kw in all_narration for kw in ('rename', 'relabel', 'switch notation', 'same as', 'equivalently', 'let us write', 'write it as')
+        )
+        if not explained_rename:
+            pairs = sorted({f'{fn}({var})' for _, fn, var in seen_funcs})
+            warnings.append(
+                f"Inconsistent mathematical notation across scenes without narrated transition: {', '.join(pairs)}."
+            )
+
+    # 3. Visual analogy vs narration analogy alignment (family + word-boundary matching)
+    for scene in scenes:
+        sid = scene.get('scene_id', '?')
+        vis_analogy = (scene.get('visual_analogy') or scene.get('analogy') or '').strip()
+        if not vis_analogy:
+            continue
+        narration = ' '.join(b.get('text', '') for b in (scene.get('narration_beats') or []))
+        vis_fams = _matched_analogy_families(vis_analogy)
+        nar_fams = _matched_analogy_families(narration)
+        conflicting = nar_fams - vis_fams
+        if vis_fams and conflicting:
+            issues.append(
+                f"{sid}: Analogy mismatch between visual ({sorted(vis_fams)}) and narration ({sorted(conflicting)})."
+            )
+
+    # 4. Plot series label presence in narration (soft warning)
+    for scene in scenes:
+        if scene.get('scene_type') != 'math_plot':
+            continue
+        sid = scene.get('scene_id', '?')
+        nar_words = _extract_meaningful_words(
+            ' '.join(b.get('text', '') for b in (scene.get('narration_beats') or []))
+            + ' ' + scene.get('caption', '')
+            + ' ' + scene.get('title', '')
+        )
+        label_words = _extract_meaningful_words(
+            ' '.join(s.get('label', '') for s in (scene.get('series') or []))
+            + ' ' + scene.get('x_label', '')
+            + ' ' + scene.get('y_label', '')
+        )
+        if label_words and nar_words and not (label_words & nar_words):
+            warnings.append(f"{sid}: Plot axis/series labels share few terms with narration.")
+
+    return {
+        'passed': len(issues) == 0,
+        'issues': issues,
+        'warnings': warnings,
+        'notation_pairs': sorted({f'{fn}({var})' for _, fn, var in seen_funcs}),
+    }
+
+
 def build_quality_report(
     *,
     storyboard: dict[str, Any],
@@ -98,6 +226,7 @@ def build_quality_report(
     mp4_path: str,
     vtt_text: str,
     expected_duration_seconds: float,
+    semantic_report: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Assemble strict pass/fail automated QA report for an educational video."""
     scenes = storyboard.get('scenes', [])
@@ -109,6 +238,7 @@ def build_quality_report(
     overflowing_frames = [o for o in overflow_checks if o.get('overflow')]
     av_delta = float(probe.get('av_duration_delta_seconds', 99.0))
     timeline_delta = round(abs(float(probe.get('duration_seconds', 0.0)) - expected_duration_seconds), 3)
+    sem = semantic_report if semantic_report is not None else validate_storyboard_semantics(storyboard)
 
     issues: list[str] = []
     if len(scene_types) < min(3, len(scenes)):
@@ -125,10 +255,13 @@ def build_quality_report(
         issues.append(f'Excessive silence ratio ({silence_ratio:.2f}).')
     if not vtt['valid']:
         issues.append('Invalid or empty WebVTT captions.')
+    issues.extend(sem.get('issues', []))
 
     return {
         'passed': len(issues) == 0,
         'issues': issues,
+        'warnings': sem.get('warnings', []),
+        'semantic_validation': sem,
         'scene_count': len(scenes),
         'distinct_scene_types': scene_types,
         'scene_diversity_count': len(scene_types),
