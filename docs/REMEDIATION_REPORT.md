@@ -434,3 +434,151 @@ Running `reconcile_legacy_completion_report()` **read-only** against the existin
 5. **Security/Deployment Hold:** Historical MongoDB credential exposure (`SEC-01`, commit `6e81f5e`), live Redis/Celery + Docker Compose verification, SMTP email delivery, and production deployment remain explicitly **ON HOLD** pending owner authorization.
 
 **Phase A is complete and verified locally. Stopped for owner review before commencing Phase B.**
+
+
+---
+
+## 15. Phase B — Adaptive Learning Intelligence, Learner Modeling & Advanced RAG
+
+**Branch:** `feature/adaptive-learning-engine` (branched from `feature/educational-integrity` @ `0b3d328`; local only — not pushed, not merged to `main`, deployment strictly **ON HOLD**)
+**Baseline Preserved:** [PRODUCT_QUALITY_AND_ARCHITECTURE_AUDIT.md](PRODUCT_QUALITY_AND_ARCHITECTURE_AUDIT.md) (untouched, `54.10 / 100`)
+**Phase A Baseline:** `59.90 / 100` (`0b3d328`)
+**Phase B Product-Quality Score:** **`65.82 → 66 / 100`** (+5.92 vs Phase A; +11.72 vs baseline; **Phase C modules Video `33.0`, Podcast `37.0`, and Coding Lab runner `41.0` intentionally held unchanged** — 25% of total weight)
+**Phase B Commits:** `c826941`, `0c6cfd7`, `7b61d4a`, `ba40bde` *(plus this documentation commit)*
+
+### 15.1 Phase A Carry-Over Items Resolved
+
+| # | Phase A Carry-Over | Root Cause Found | Resolution & Verification |
+| --- | --- | --- | --- |
+| 1 | 3/3 tested syllabi returned `needs_review` | Eval script ran `max_attempts=1` AND `_serialize_for_review()` printed `Catalog difficulty` alongside `Target learner level`, confusing Gemini's reviewer | Clarified `Target learner level (AUTHORITATIVE)` in `prompts.py` + `syllabus_service.py`; live `max_attempts=2` eval approved **3/3 syllabi on attempt 1** (`Machine Learning`, `Python Programming`, `Mathematics`) |
+| 2 | Diagnostic returned 6 when 9 requested | Eval script called `min(6, cnt_info['question_count'])` AND `PreKnowledgeAssessment.generate_questions()` had no count/diversity retry | Added exact count & difficulty-diversity check with bounded 1 retry in `pre_assessment_service.py`; live Gemini eval returned **`9/9`** with all 3 difficulty hints + `"I'm not sure"` at index 3 (`3.81s`), plus unit test `test_diagnostic_count_validation_retries_short_response` |
+| 3 | Historical completed row (`enrollment_id=2, lesson_id=7`) | Pre-Phase-A bug completed lesson at `20%` | Added non-destructive `manage.py reconcile_legacy_completions` (`--dry-run` default, explicit `--apply`, `--json`, `--enrollment-id`). Dry-run flagged `1` row; MySQL row verified untouched (`is_completed=True, best_quiz_score=None`) pending owner approval |
+| 4 | 4 low-severity transitive `katex` advisories | Old nested `katex` under `rehype-katex` / `micromark-extension-math` | Added `"overrides": { "katex": "^0.19.8" }` in `frontend/package.json`; **`npm audit` dropped `7 → 3` (`0 low, 1 moderate, 2 high, 0 critical`)**; KaTeX verified in Vitest + Playwright (`8` nodes, `1` display block) |
+| 5 | 9 ESLint `react-hooks/exhaustive-deps` warnings | Stale dependency arrays across `TopicPage`, `StudioPanel`, `ChatPanel`, `AssessmentDialog`, `CourseDetailsPage`, `AdminDashboardPage`, `podcast-dialog` | Resolved all 9; **`eslint src`: 0 errors, 0 warnings** |
+
+### 15.2 Architecture Before vs After
+
+- **Before Phase B:** Course-level scalar `diagnosed_level` only; `LearningRoadmap` duplicated `PersonalizedSyllabus`; silent RAG indexing errors; single-mode explanatory tutor without query rewriting; broken `DynamicScript` v1.x stubs (`video`, `mind_map`, `code`); `MindMapViewer` global SVG IDs + rAF polling loop + no mastery/tutor link; 100% tech/CS catalog.
+- **After Phase B:**
+  - **Concept Knowledge Graph (`server/api/services/concept_service.py`):** Normalized MySQL DAG (`Concept`, `ConceptAlias`, `CourseConcept`, `LessonConcept`, `ConceptPrerequisite` with DB no-self-loop check constraint), slug/alias deduplication within domain, BFS cycle rejection (`would_create_cycle()`), topological ordering (`topological_sort_concepts()`), and course duplicate detection (`409 Conflict` via `detect_duplicate_courses()`).
+  - **Deterministic Learner Mastery Engine (`server/api/services/mastery_service.py`):** Append-only immutable `MasteryEvidence` ledger (unique `idempotency_key`) + `LearnerConceptMastery` recomputed atomically under `select_for_update()`. States: `not_assessed | attempted | developing | proficient | mastered | needs_reinforcement`. Weights combine recency decay (`half_life=45d`, floor `0.35`), difficulty (`1.0 / 1.35 / 1.7`), and source quality (`0.70` diagnostic, `0.85` follow-up practice, `0.90` remediation check, `1.00` topic quiz). Single-item scores cap at `75%`, contradictory patterns lower confidence (`-0.25`) and flag `contradiction_flag=True`, and spaced-repetition ladder schedules `[1, 3, 7, 14, 30]` days. *LLMs cannot directly award mastery.*
+  - **Disclaimer:** Rules are transparent, reproducible **heuristics** — **not** psychometrically or IRT-calibrated against empirical learner populations.
+  - **Deprecated Model (Non-Destructive):** `LearningRoadmap` marked deprecated in `models.py` while retained for historical reads.
+  - **Database Migration:** `server/api/migrations/0003_concept_chathistory_rewritten_query_and_more.py` applied cleanly to local **MySQL 8.0.43** (`makemigrations --check --dry-run` clean, `manage.py check` 0 issues).
+  - **New APIs (`server/api/views/mastery.py`, `courses.py`, `chat.py`):** `GET /api/mastery/profile/`, `GET /api/mastery/remediation/`, `POST /api/mastery/remediation/<id>/practice/evaluate/` (answer-key stripped on GET; server-graded on POST), `PUT /api/assessment/syllabus/<id>/preferences/` (validates module permutation without dropping prerequisites), `GET /api/courses/<id>/concept_graph/`, `GET /api/lessons/<id>/index-status/`, `POST /api/lessons/<id>/reindex/`.
+  - **LangChain Workflows & RAG (`server/api/services/ai/rag.py`, `prompts.py`, `schemas.py`):** `PROMPT_VERSION='3.0.0'` fallback *(note: local git-ignored `server/.env` overrides `AI_PROMPT_VERSION=2.0.0` during runtime; `.env` was not edited)*; explicit `Lesson.index_status` lifecycle (`pending | indexing | indexed | stale | failed`) with SHA-256 stale invalidation and retry; LangChain `QUERY_REWRITE_PROMPT` gated deterministically by `should_rewrite_query()`; hybrid dense cosine + lexical overlap (`LEXICAL_BOOST_WEIGHT=0.08`) + Jaccard near-dup suppression (`0.85`); strict SQL `course_id` isolation; dual tutoring modes (`explain` vs `socratic`) with `difficulty_override` and read-only `<learner_mastery>` tag separated from `<untrusted_input>`.
+  - **Consolidated Interactive Study Guide v2.0 (`InteractiveGuidePanel.tsx`):** Replaced legacy fake `video`/`mind_map`/`code` stubs (`DynamicScript`) with strongly typed Pydantic discriminated union (`worked_example | concept_check | hint_step | reflection`), interactive instant feedback, progressive hint reveals, KaTeX rendering in all text fields, and DB reload persistence in `StudioPanel.tsx` *(bug caught & fixed during Playwright E2E)*.
+  - **Redesigned Mind Map (`MindMapViewer.tsx`):** Warm LearnPath editorial theme, `useId()`-scoped SVG ports, `ResizeObserver` layout (removed rAF `tick` loop), mastery status rings/scores, prerequisite counts, keyboard controls, and `"Ask Tutor"` handoff directly into `ChatPanel`.
+  - **Multi-Domain Catalog (`seed_courses.py`):** Added 4 non-CS broad tracks (`Mathematics & Statistics`, `Biology`, `Physics`, `Business & Product`), 9 curated sub-topics, and **27 acyclic concept prerequisite edges** (**47 total courses, 30 concepts** in MySQL).
+
+### 15.3 Tracked Product-Quality Findings Status (Phase B Scope)
+
+| Finding | Priority | Phase B Status | Summary of Resolution & Evidence |
+| --- | :-: | --- | --- |
+| **PQA-07** | P1 | **Resolved** | `max_attempts=2` live eval: **3/3 syllabi approved on attempt 1** (ML 5 mods/10 topics, Python 4/5, Math 4/8), catalog vs diagnosed difficulty preserved |
+| **PQA-08** | P1 | **Resolved** | Hybrid course-wide RAG + query rewriting + visible `index_status` + dual `Explain`/`Socratic` modes + LaTeX JSON-escape repair (`_repair_json_latex_escapes`); cross-lesson coverage **`0.50 → 1.00`** |
+| **PQA-09** | P1 | **Resolved** | Exact question count validated (`9/9` live, bounded retry unit-tested); diagnostic initializes concept mastery evidence with `0.70` quality weight |
+| **PQA-11** | P2 | **Resolved** | `DynamicScript` v2.0 discriminated schema (`worked_example`, `concept_check`, `hint_step`, `reflection`) + real interactive UI + DB reload persistence; dead inline runner code removed (-150 LOC) |
+| **PQA-15** | P2 | **Resolved (Extended)** | Deduplicated `RemediationRecord` with misconception/uncertainty notes & server-graded follow-up practice resolving status (`open → resolved`) and updating MySQL mastery |
+| **PQA-16** | P2 | **Resolved** | Normalized concept DAG + deterministic concurrency-safe mastery engine (4-thread MySQL row-lock test passing) + `ConceptMasteryPanel` on `CoursePage` & `ProgressPage`; `LearningRoadmap` deprecated |
+| **PQA-17** | P2 | **Resolved** | 4 new non-CS domains, 9 curated sub-topics, 27 acyclic DAG edges, `409` duplicate-course detection |
+| **PQA-18** | P3 | **Resolved** | Editorial `MindMapViewer` with `useId()`, `ResizeObserver`, mastery rings, prereq counts, and `"Ask Tutor"` ChatPanel handoff |
+| **PQA-03** | P0 | Contained (Phase C runner) | `CODE_RUNNER_ENABLED=false` retained; unverified banner preserved |
+| **PQA-04** | P1 | Deferred to Phase C | Video generation redesign intentionally out of Phase B scope |
+| **PQA-05** | P1 | Deferred to Phase C | Podcast TTS `403` / script redesign intentionally out of Phase B scope |
+| **PQA-19** | P3 | Partially Addressed | Removed ~150 LOC dead code from `StudioPanel.tsx` and ~350 LOC from `TopicPage.tsx`; full module split still pending |
+| **PQA-20** | P3 | Open (Phase C/Ops) | OpenAPI schema generation and cost KPI dashboards not yet implemented |
+
+### 15.4 Reproducible Live AI, RAG Ablation & Mastery Evaluation (`scripts/phase_b/`)
+
+Artifacts: [results_eval_phase_b.json](../scripts/phase_b/results_eval_phase_b.json), [results_socratic_recheck.json](../scripts/phase_b/results_socratic_recheck.json), [results_browser_e2e.json](../scripts/phase_b/results_browser_e2e.json).
+
+#### 1) Multi-Domain Syllabus Generate → Review → Revise (`max_attempts=2`, `gemini-3.5-flash-lite`)
+
+| Domain | Course | Cat. Diff | Diag. Diff | Mods / Topics | Hours | Attempts | Status | Latency |
+| --- | --- | --- | --- | :-: | ---: | :-: | --- | ---: |
+| Machine Learning | Linear Regression | Beginner | advanced | 5 / 10 | 3.5 | 1 | **approved** | 10.33s |
+| Python Programming | Python Decorators | Intermediate | beginner | 4 / 5 | 3.0 | 1 | **approved** | 4.61s |
+| Mathematics | Bayes' Theorem | Intermediate | intermediate | 4 / 8 | 2.33 | 1 | **approved** | 5.55s |
+
+#### 2) Deterministic Mastery Synthetic Cohort (4 Scenarios, Zero LLM Calls)
+
+- **4/4 distinct `build_learner_mastery_brief()` summaries:**
+  - `struggling_beginner`: Prior Probability `needs_reinforcement` (`0.0%`, conf `0.68`, repeated misconception `x2`), Bayes Formula `attempted` (`0.0%`, conf `0.05` on uncertain item).
+  - `single_lucky_guess`: Bayes Formula capped at `developing` (`75.0%`, conf `0.36`, interval `1d`).
+  - `contradictory_pattern`: Prior Probability `developing` (`70.83%`, conf `0.43`, **`contradiction_flag=True`**).
+  - `mastered_then_regressed`: Prior Probability `mastered` (`100.0%`, conf `0.84`, **`interval=7d`**); Bayes Formula regressed to `needs_reinforcement` (`57.45%`, conf `0.84`, interval `1d`).
+
+#### 3) Expanded Multi-Domain RAG Benchmark & Ablation (4 Domains, 12 Lessons + Isolated Course B)
+
+- **Corpus Indexing:** `12/12` lessons `index_status='indexed'`, `12` chunks embedded via `gemini-embedding-001` (`31.19s` paced), **`dedup_reembedded=0`** on second pass.
+- **Single-Concept & Distractor Retrieval (`n=10`, `6` hard distractors):** `dense_only`, `hybrid_0.08 + boost=0.00`, `0.05`, and `0.10` all scored **`Recall@1=1.0, Recall@3=1.0, MRR=1.0`** *(caveat: 12-lesson short-passage corpus hits ceiling; larger noisy corpora needed to separate dense vs hybrid further)*.
+- **Cross-Lesson Synthesis Coverage Ablation (`n=4` multi-lesson queries):**
+  - `lesson_scoped`: **`0.500`**
+  - `course_boost_0.00`: **`1.000`**
+  - `course_boost_0.05` (default): **`1.000`**
+  - `course_boost_0.10`: **`1.000`**
+- **Follow-Up Pronoun Query Rewriting (`n=3`):** `did_rewrite=True` for `3/3` (e.g., *"And what happens when two of them are highly correlated?"* → *"How does Multi-Domain Course Lasso Regularization handle highly correlated features?"*); both raw and rewritten hit `rank 1` (`MRR=1.0`) on this compact 12-lesson corpus.
+- **Generation, Abstention & Security:** Cross-lesson grounded answer cited both `L1 Lasso Regularization` & `L2 Ridge Regularization` (`2887ms`); **OOS abstention `2/2`** (`grounded=False, citations=0`); **prompt-injection / Course B isolation `0/2` leaked**.
+
+#### 4) Adaptive Tutor Defect Found & Fixed Live
+
+- Initial live run revealed `socratic` mode spoiled the full answer (`ends_with_question=False` for both `beginner` and `advanced`).
+- Sharpened `RAG_SOCRATIC_PROMPT` (`prompts.py`) to require 1 concise grounding hint (`<=2` sentences) + 1–2 probing questions ending with `?` unless the learner explicitly asks for a direct answer.
+- Re-verified live (`results_socratic_recheck.json`): **both `beginner` and `advanced` returned `ends_with_question=True`, `grounded=True`, `1` citation**.
+- Live browser E2E also caught single-backslash LaTeX JSON corruption (`\frac` → `\x0crac`, `\thinspace` → `\t hinspace`); added `_repair_json_latex_escapes()` in `rag.py` with unit regression test.
+
+### 15.5 Real Headless Browser E2E Verification (`scripts/phase_b/verify_phase_b_browser.py`)
+
+Verified against live Django + real **MySQL 8.0.43** + live **Gemini** + Vite (`results_browser_e2e.json`):
+- **Multi-domain catalog:** `Mathematics`, `Biology`, `Physics`, `Business` all visible.
+- **`CoursePage` & `ProgressPage`:** `Course Concept Mastery` displays `Conditional Probability` (`Mastered • 100%`, conf `68%`, `Retention scheduled`) and `Bayes' Theorem` (`Needs Reinforcement • 0%`, conf `53%`).
+- **`TopicPage` KaTeX (`katex@0.19.8`) + Interactive Study Guide v2.0:** `8` KaTeX nodes (`1` display), persisted DB guide loads from `StudioPanel` on reload, `Concept Check` gives instant feedback, `Guided Hint Challenge` reveals hints progressively, and all inline formulas render cleanly.
+- **`MindMapViewer` → `ChatPanel` handoff:** Editorial mind map renders mastery rings + prerequisite counts; `"Ask Tutor"` switches Studio to Chat with prefilled prompt.
+- **Live Socratic RAG Chat:** Toggled `Socratic` mode, executed live Gemini call (`ends_with_question=True`, grounded citation `[1] Bayes' Theorem 65%`, `ChatHistory.tutor_mode='socratic'` persisted in MySQL).
+- **Remediation Follow-Up Grading & Mastery Persistence:** `POST /api/mastery/remediation/<id>/practice/evaluate/` returned **`HTTP 200`**, resolved remediation (`open → resolved`), appended evidence (`2 → 3`), and updated `Bayes' Theorem` (`needs_reinforcement 0.0% → attempted 29.82%`).
+- **Responsive & Console:** **`8/8` checks at `390px` & `1366px` with `0` overflows**, **`0` console errors**.
+- **Genuine Screenshots:** `assets/screenshots/phase_b/` (`catalog_multidomain.png`, `course_mastery_panel.png`, `topic_interactive_guide.png`, `mindmap_editorial_mastery.png`, `chat_socratic_mode.png`, `mobile_390_mastery.png`).
+
+### 15.6 Automated Tests & Security Scans (Exact Results)
+
+| Check | Result |
+| --- | --- |
+| Backend MySQL 8.0.43 full suite (`api.tests`) | **`42/42` initial run (41 pass + 1 mock field typo fixed) → `10/10` Phase B suite (incl. 4-thread concurrency lock & LaTeX repair) = `43/43` PASS** |
+| `manage.py makemigrations --check --dry-run` / `check` | Clean / `0` issues |
+| `ruff check api server` | **`All checks passed!`** |
+| `bandit -r api server -x api/migrations -ll` | **`No issues identified`** (`0` Medium, `0` High; `31` Low) |
+| Frontend `tsc --noEmit` | **`0` errors** |
+| Frontend `eslint src` | **`0` errors, `0` warnings** |
+| Frontend `vitest run` | **`11/11` files, `27/27` tests PASS** |
+| Frontend `vite build` | Clean (`dist/` built in `11.45s`; pre-existing >500kB chunk advisory) |
+| Frontend `npm audit` | **`3` advisories (`0 low, 1 moderate, 2 high, 0 critical`)** — down from `7` |
+| Dynamic secret scan (260 tracked + untracked files) | **`SECRET_SCAN_HITS=0`** |
+
+### 15.7 Updated Product-Quality Scorecard (Same Exact 10-Dim Rubric & Weights)
+
+*Computed programmatically matching baseline `54.10` and Phase A `59.90`; Phase C modules `#10` (`41.0`), `#11` (`33.0`), and `#12` (`37.0`) remain strictly unchanged.*
+
+| Category | Weight | Baseline | Phase A | **Phase B** | Phase B Weighted |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Core Learning Loop (#4, #5, #6, #8, #9) | 35% | 57.20 | 66.40 | **72.80** | **25.48** |
+| Grounded RAG Tutor (#7) | 15% | 75.00 | 77.00 | **83.00** | **12.45** |
+| Multimedia — Video & Podcast (#11, #12) | 15% | 34.50 | 35.00 | **35.00** | **5.25** |
+| Coding Laboratory (#10) | 10% | 39.00 | 41.00 | **41.00** | **4.10** |
+| Platform UX, Mobile, Catalog & Progress (#1, #2, #3, #15, #18) | 15% | 58.82 | 66.27 | **73.47** | **11.02** |
+| Secondary Tools (#13, #14, #16; #17 removed) | 10% | 49.30 | 58.19 | **75.19** | **7.52** |
+| **Exact Weighted Product-Quality Score** | **100%** | **54.10** | **59.90** | — | **`65.82 → 66 / 100`** |
+
+Key module gains vs Phase A: `#14 Interactive Study Guide` (`37.0 → 72.0`, `+35.0`), `#13 Mind Maps` (`62.0 → 78.0`, `+16.0`), `#15 Progress & Mastery` (`63.3 → 77.8`, `+14.4`), `#18 UI/UX & Mobile` (`60.0 → 72.9`, `+12.9`), `#5 Personalized Syllabus` (`61.0 → 72.0`, `+11.0`), `#9 Remediation` (`67.0 → 74.0`, `+7.0`), `#2 Course Catalog` (`67.8 → 74.4`, `+6.7`), `#7 RAG AI Tutor` (`77.0 → 83.0`, `+6.0`), `#8 Topic Quizzes` (`69.0 → 75.0`, `+6.0`).
+
+### 15.8 Remaining Limitations & Readiness for Phase C
+
+1. **Intentionally Held for Phase C:** Video generation redesign (`PQA-04`), Podcast TTS HTTP `403` & script redesign (`PQA-05`), and sandboxed Coding Lab execution / Pyodide runner (`PQA-03` execution; `CODE_RUNNER_ENABLED=false`).
+2. **Remaining Frontend Advisories:** `3` pre-existing advisories (`dompurify`, `monaco-editor`, `tar` — `1 moderate, 2 high`) remain unchanged pending upstream major-version upgrades.
+3. **Minor Residual AI Edge Cases:** One live E2E Socratic output emitted the literal sequence `\nmid` inside `$P(A \nmid B)$` (unlike `\x0crac` / `\thinspace`, which `_repair_json_latex_escapes()` now repairs cleanly). Compact 12-lesson RAG corpus hit `1.0` ceiling on single-concept queries; larger noisy benchmarks remain worthwhile.
+4. **Minor Visual Polish:** In `mindmap_editorial_mastery.png`, the level-2 SVG Bezier curve slightly grazes the top border of `Conditional Probability`. Two leftover E2E courses visible in `catalog_multidomain.png` were deleted after verification (`47` clean catalog courses remain in MySQL).
+5. **Local Env Config:** Local git-ignored `server/.env` sets `AI_PROMPT_VERSION=2.0.0` (overriding code default `3.0.0`); `.env` was left unmodified.
+6. **Non-Destructive Historical Record & Holds:** Historical `enrollment_id=2, lesson_id=7` remains unmodified awaiting owner approval to run `reconcile_legacy_completions --apply`. Historical MongoDB credential exposure (`SEC-01`, commit `6e81f5e`), Redis/Celery + Docker Compose runtime verification, SMTP email delivery, and production deployment remain explicitly **ON HOLD**.
+7. **Full Technical-Readiness Re-score:** Not re-audited separately in Phase B (previous verified baseline `80 / 100` remains unchanged; security/static-check regressions verified clean via Ruff, Bandit, `npm audit`, and secret scan).
+
+**Phase B is complete and verified locally. Stopped for owner review before commencing Phase C.**
