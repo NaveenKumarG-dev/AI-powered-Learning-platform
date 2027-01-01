@@ -1,0 +1,10 @@
+{
+  "prog_decorators_video": {
+    "ok": false,
+    "error": "SpeechSynthesisError: Speech synthesis failed (ClientError)."
+  },
+  "detailed_podcast": {
+    "ok": false,
+    "error": "SpeechSynthesisError: Speech synthesis failed (ClientError)."
+  }
+}

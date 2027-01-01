@@ -1,0 +1,60 @@
+{
+  "format_mode": "detailed_discussion",
+  "tts_audio_status": "blocked_free_tier_daily_429_all_4_models",
+  "review_status": "approved",
+  "episode_title": "The Bayesian Trap: Why Medical Tests and Spam Filters Deceive Us Differently",
+  "chapter_count": 5,
+  "turn_count": 11,
+  "word_count": 765,
+  "estimated_audio_minutes_at_150wpm": 5.1,
+  "chapters": [
+    {
+      "title": "Hook and Learning Objective",
+      "goal": "Introduce Bayes theorem through two distinct real-world scenarios: a rare medical screening and a common spam filter.",
+      "turns": 2
+    },
+    {
+      "title": "Core Mental Model and Intuition",
+      "goal": "Explain the structure of Bayes theorem using priors, likelihoods, and normalizers.",
+      "turns": 2
+    },
+    {
+      "title": "Concrete Worked Example",
+      "goal": "Walk through explicit numbers for both the medical test and the spam filter scenarios.",
+      "turns": 3
+    },
+    {
+      "title": "Common Misconception",
+      "goal": "Address the mistake of confusing test sensitivity with the posterior probability of the condition.",
+      "turns": 2
+    },
+    {
+      "title": "Key Takeaway and Reflection Question",
+      "goal": "Summarize the core insight and leave the learner with a challenging application question.",
+      "turns": 2
+    }
+  ],
+  "key_takeaways": [
+    "Bayes' theorem formally updates prior beliefs with new evidence to compute a posterior probability.",
+    "Low base rate events, such as rare diseases, generate massive numbers of false positives that dilute test accuracy.",
+    "High base rate events, like a 20 percent spam probability, shift the posterior outcome drastically when strong specific evidence appears."
+  ],
+  "sample_turns": [
+    {
+      "speaker": "Dr. Maya",
+      "text": "Welcome back, Alex. Today we are tackling one of the most counterintuitive formulas in probability: Bayes' theorem. We are going to look at two systems that use evidence to make predictions. One is a medical screening for a rare disease wit"
+    },
+    {
+      "speaker": "Alex",
+      "text": "I am ready, Maya. Most people assume that if a medical test is ninety percent accurate, a positive result means you have a ninety percent chance of having the disease. But I know intuition usually fails when we bring conditional probability"
+    },
+    {
+      "speaker": "Dr. Maya",
+      "text": "Your intuition is spot on regarding that failure. Let us break down the mental model. Bayes theorem states that the posterior probability of a hypothesis given some evidence is equal to the likelihood of the evidence given the hypothesis, m"
+    },
+    {
+      "speaker": "Alex",
+      "text": "So the denominator is essentially the total pool of positive results, combining both the true positives from the sick people and the false positives from the healthy people."
+    }
+  ]
+}

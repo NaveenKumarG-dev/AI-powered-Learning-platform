@@ -1,0 +1,82 @@
+{
+  "health_ready": {
+    "status": "ready",
+    "database": "ok",
+    "ai_provider": "google_gemini",
+    "ai_configured": true,
+    "code_runner_enabled": false,
+    "prompt_version": "2.0.0",
+    "expected_prompt_version": "3.0.0",
+    "prompt_version_drift": true
+  },
+  "admin_telemetry_ui": {
+    "has_telemetry_heading": true,
+    "has_p50_p95": false,
+    "has_error_retry": false,
+    "has_model_breakdown": false,
+    "has_cost_disclaimer": true,
+    "has_multimedia_jobs": false,
+    "has_rag_grounding": false
+  },
+  "responsive": [
+    {
+      "width": 390,
+      "route": "/dashboard",
+      "sw": 390,
+      "iw": 390,
+      "overflow": false
+    },
+    {
+      "width": 390,
+      "route": "/admin-dashboard",
+      "sw": 390,
+      "iw": 390,
+      "overflow": false
+    },
+    {
+      "width": 390,
+      "route": "/courses/popular",
+      "sw": 390,
+      "iw": 390,
+      "overflow": false
+    },
+    {
+      "width": 390,
+      "route": "/podcast",
+      "sw": 390,
+      "iw": 390,
+      "overflow": false
+    },
+    {
+      "width": 1366,
+      "route": "/dashboard",
+      "sw": 1366,
+      "iw": 1366,
+      "overflow": false
+    },
+    {
+      "width": 1366,
+      "route": "/admin-dashboard",
+      "sw": 1366,
+      "iw": 1366,
+      "overflow": false
+    },
+    {
+      "width": 1366,
+      "route": "/courses/popular",
+      "sw": 1366,
+      "iw": 1366,
+      "overflow": false
+    },
+    {
+      "width": 1366,
+      "route": "/podcast",
+      "sw": 1366,
+      "iw": 1366,
+      "overflow": false
+    }
+  ],
+  "range_206_ok": true,
+  "schema_rbac_ok": true,
+  "console_errors": []
+}

@@ -1,0 +1,192 @@
+{
+  "oracle_count": 26,
+  "tested_oracles": 26,
+  "expected_passed": 26,
+  "mutants_caught": 26,
+  "ast_unsafe_import_blocked": true,
+  "oracle_caught_base_rate_hallucination": true,
+  "cases": [
+    {
+      "oracle_key": "fibonacci",
+      "oracle_output": "55",
+      "matches_expected": true,
+      "mutant_caught": true,
+      "mutant_reason": "off-by-one returns F(9)"
+    },
+    {
+      "oracle_key": "factorial",
+      "oracle_output": "720",
+      "matches_expected": true,
+      "mutant_caught": true,
+      "mutant_reason": "off-by-one returns 5!"
+    },
+    {
+      "oracle_key": "is_prime",
+      "oracle_output": "false",
+      "matches_expected": true,
+      "mutant_caught": true,
+      "mutant_reason": "treats 1 as prime"
+    },
+    {
+      "oracle_key": "gcd",
+      "oracle_output": "6",
+      "matches_expected": true,
+      "mutant_caught": true,
+      "mutant_reason": "returns wrong common factor"
+    },
+    {
+      "oracle_key": "mean",
+      "oracle_output": "5",
+      "matches_expected": true,
+      "mutant_caught": true,
+      "mutant_reason": "integer floor/wrong count"
+    },
+    {
+      "oracle_key": "median",
+      "oracle_output": "6",
+      "matches_expected": true,
+      "mutant_caught": true,
+      "mutant_reason": "missing sort or wrong avg"
+    },
+    {
+      "oracle_key": "variance",
+      "oracle_output": "4",
+      "matches_expected": true,
+      "mutant_caught": true,
+      "mutant_reason": "uses n-1 instead of population n"
+    },
+    {
+      "oracle_key": "std_dev",
+      "oracle_output": "2",
+      "matches_expected": true,
+      "mutant_caught": true,
+      "mutant_reason": "forgets square root"
+    },
+    {
+      "oracle_key": "l2_norm",
+      "oracle_output": "5",
+      "matches_expected": true,
+      "mutant_caught": true,
+      "mutant_reason": "computes L1 norm instead of L2"
+    },
+    {
+      "oracle_key": "dot_product",
+      "oracle_output": "32",
+      "matches_expected": true,
+      "mutant_caught": true,
+      "mutant_reason": "skips final term or adds"
+    },
+    {
+      "oracle_key": "cosine_similarity",
+      "oracle_output": "0",
+      "matches_expected": true,
+      "mutant_caught": true,
+      "mutant_reason": "orthogonal vectors marked identical"
+    },
+    {
+      "oracle_key": "sigmoid",
+      "oracle_output": "0.5",
+      "matches_expected": true,
+      "mutant_caught": true,
+      "mutant_reason": "confuses tanh(0) with sigmoid(0)"
+    },
+    {
+      "oracle_key": "sigmoid_derivative",
+      "oracle_output": "0.25",
+      "matches_expected": true,
+      "mutant_caught": true,
+      "mutant_reason": "returns sigmoid(x) instead of s*(1-s)"
+    },
+    {
+      "oracle_key": "bayes_posterior",
+      "oracle_output": "0.0917431",
+      "matches_expected": true,
+      "mutant_caught": true,
+      "mutant_reason": "base-rate fallacy"
+    },
+    {
+      "oracle_key": "ols_slope",
+      "oracle_output": "2",
+      "matches_expected": true,
+      "mutant_caught": true,
+      "mutant_reason": "drops numerator covariance"
+    },
+    {
+      "oracle_key": "matrix_trace",
+      "oracle_output": "15",
+      "matches_expected": true,
+      "mutant_caught": true,
+      "mutant_reason": "sums entire matrix instead of diagonal"
+    },
+    {
+      "oracle_key": "binary_search",
+      "oracle_output": "3",
+      "matches_expected": true,
+      "mutant_caught": true,
+      "mutant_reason": "1-based index off-by-one"
+    },
+    {
+      "oracle_key": "levenshtein_distance",
+      "oracle_output": "3",
+      "matches_expected": true,
+      "mutant_caught": true,
+      "mutant_reason": "ignores insertion cost"
+    },
+    {
+      "oracle_key": "run_length_encode",
+      "oracle_output": "a3b2c1",
+      "matches_expected": true,
+      "mutant_caught": true,
+      "mutant_reason": "omits count for singleton run"
+    },
+    {
+      "oracle_key": "palindrome",
+      "oracle_output": "true",
+      "matches_expected": true,
+      "mutant_caught": true,
+      "mutant_reason": "fails punctuation/case strip"
+    },
+    {
+      "oracle_key": "word_count",
+      "oracle_output": "3",
+      "matches_expected": true,
+      "mutant_caught": true,
+      "mutant_reason": "splits on single space"
+    },
+    {
+      "oracle_key": "anagram",
+      "oracle_output": "true",
+      "matches_expected": true,
+      "mutant_caught": true,
+      "mutant_reason": "case-sensitive check"
+    },
+    {
+      "oracle_key": "balanced_brackets",
+      "oracle_output": "false",
+      "matches_expected": true,
+      "mutant_caught": true,
+      "mutant_reason": "counts brackets instead of using stack"
+    },
+    {
+      "oracle_key": "fizzbuzz",
+      "oracle_output": "1 2 Fizz 4 Buzz Fizz 7 8 Fizz Buzz 11 Fizz 13 14 FizzBuzz",
+      "matches_expected": true,
+      "mutant_caught": true,
+      "mutant_reason": "missing 15 FizzBuzz check"
+    },
+    {
+      "oracle_key": "celsius_to_fahrenheit",
+      "oracle_output": "212",
+      "matches_expected": true,
+      "mutant_caught": true,
+      "mutant_reason": "forgets +32 offset"
+    },
+    {
+      "oracle_key": "reverse_words",
+      "oracle_output": "ai world hello",
+      "matches_expected": true,
+      "mutant_caught": true,
+      "mutant_reason": "reverses characters instead of words"
+    }
+  ]
+}

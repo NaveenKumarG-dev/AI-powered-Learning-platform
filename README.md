@@ -1,54 +1,47 @@
-# LearnPath — AI-Powered Learning Platform
+# LearnPath — Adaptive AI-Powered Learning Platform
 
-LearnPath is a full-stack, personalized learning platform built with **Django 5.2 / DRF**, **MySQL 8.x**, **Celery + Redis**, **LangChain + Google Gemini**, and **React 18 / TypeScript / Vite**. It replaces static, one-size-fits-all curricula with diagnostic knowledge assessments, personalized syllabi, lesson note generation, interactive scripts, grounded RAG tutoring with citations, quizzes with deterministic server-side grading, remediation notes, mind maps, coding labs, and optional podcast/video generation.
+LearnPath is a full-stack, mastery-driven learning platform built with **Django 5.2 / DRF**, **MySQL 8.x**, **LangChain + Google Gemini**, **Playwright + KaTeX + Matplotlib + FFmpeg**, **Pyodide WebAssembly**, and **React 18 / TypeScript / Vite**.
 
-> **Engineering Note:** This repository underwent a security, database, AI-orchestration, and architecture modernization (plus Phase 2 local integration verification) on branch `refactor/platform-modernization`. Deployment is currently **on hold**. See [docs/REMEDIATION_REPORT.md](docs/REMEDIATION_REPORT.md) for the complete 41-finding tracker, live local verification evidence, scanner outputs, and honest release-readiness status (**80 / 100 — `READY FOR LOCAL DEMONSTRATION`**).
+> **Status:** Modernized across Technical Remediation Phases 1–2 and Product-Quality Phases A–D on branch `feature/final-phase-d-polish`. **Deployment is strictly on hold** pending independent final audit and owner sign-off. See [docs/REMEDIATION_REPORT.md](docs/REMEDIATION_REPORT.md) for the complete consolidated audit trail, scanner outputs, evaluation results, and honest remaining blockers. Original baseline audits are preserved unmodified in [docs/audits/technical_audit.md](docs/audits/technical_audit.md) and [docs/PRODUCT_QUALITY_AND_ARCHITECTURE_AUDIT.md](docs/PRODUCT_QUALITY_AND_ARCHITECTURE_AUDIT.md).
 
 ---
 
 ## Key Capabilities
 
-- **Adaptive Course Planning & Onboarding:** Splits broad topics into structured, non-overlapping sub-topics via Celery background tasks (`POST /api/courses/plan/`).
-- **Server-Authoritative Diagnostic Pre-Assessment:** Generates level-calibrated questions stored inside `DiagnosticSession` records. Correct answers are never sent to the client or trusted from client payloads.
-- **Personalized Roadmaps & Syllabi:** Adapts module depth, descriptions, and pacing to the learner's diagnosed level and preferred study style (`real_world`, `theory_depth`, `project_based`, or `custom`).
-- **Grounded RAG AI Tutor:** Chunks authoritative lesson content with LangChain `RecursiveCharacterTextSplitter`, embeds it with `GoogleGenerativeAIEmbeddings` (`gemini-embedding-001`, 3072-dim), persists vectors in MySQL `DocumentChunk` rows with SHA-256 deduplication, applies SQL-level enrollment access filtering before cosine ranking, and returns answers with source citations.
-- **Fail-Closed AI Content Review:** Multi-stage generate → review → feedback-guided retry workflows (`approved` / `needs_review`) bounded by configurable retry limits.
-- **Deterministic Assessments & Remediation:** Objective quizzes are graded exclusively on the backend against persisted `Question` records; missed concepts feed targeted remediation note generation.
-- **Observability & Quotas:** LangChain callbacks record real provider-reported `usage_metadata` token counts, model/provider attribution, latency, retries, and errors in `TokenUsage`, alongside InnoDB row-locked per-user daily token quotas.
-- **Multimedia & Interactive Studio:** Playwright + FFmpeg slide-video rendering (HTML-escaped with CSP and SSRF guards), FFmpeg audio concatenation, mind maps, and dynamic learning scripts. *(Note: `edge-tts==7.2.8` currently receives HTTP `403` from Microsoft ReadAloud — see Known Limitations.)*
-- **Hardened Coding Lab (Disabled by Default):** AI coding problem generation with sample/hidden test cases works live (`is_verified=False` until executed in a sandbox); arbitrary code execution is **disabled by default** (`CODE_RUNNER_ENABLED=false`, returning HTTP `503`) until an isolated Docker/gVisor runner is enabled and verified.
+- **Concept Graph & Mastery Engine (`PQA-16`):** Normalized MySQL concept DAG (`Concept`, `ConceptPrerequisite`, `CourseConcept`, `LessonConcept`) with cycle rejection, append-only immutable `MasteryEvidence` ledger, and atomic InnoDB row-locked `LearnerConceptMastery` recomputation (`bulk_create(..., ignore_conflicts=True)` + `SELECT ... FOR UPDATE`). States: `not_assessed → attempted → developing → proficient → mastered | needs_reinforcement` with recency decay, difficulty weighting, source-quality weights, contradiction detection, and spaced-repetition intervals `[1, 3, 7, 14, 30]` days. *Heuristics are deterministic and explainable — LLMs cannot directly award mastery.*
+- **Diagnostic Pre-Assessment & Progression Gating (`PQA-01`, `PQA-09`):** Deterministic question-count selection, difficulty-weighted scoring including `"I'm not sure"` in the denominator, confidence levels (`low`/`moderate`/`high`), and strict `80%` lesson mastery gating with retry + remediation (no completion-on-failure).
+- **Personalized Syllabi & Fail-Closed Review (`PQA-07`, `PQA-13`):** Preserves diagnosed learner difficulty separately from catalog difficulty; hierarchical `run_validated_workflow()` review loop across full lesson text (no 6,000-char silent clipping).
+- **Hybrid Conversational RAG & Dual-Mode AI Tutor (`PQA-08`):** MySQL-stored `gemini-embedding-001` embeddings (SHA-256 deduplicated), SQL enrollment access filtering before NumPy cosine + lexical overlap ranking, current-lesson boost (`+0.05`), conversation-aware query rewriting, visible `index_status`, and selectable **`Explain`** / **`Socratic`** tutoring modes with verified citations.
+- **Audio-First Educational Video Engine (`PQA-04`):** Replaces repetitive bullet slides with 10 typed educational scene layouts (`title_intro`, `concept_definition`, `equation_derivation`, `math_plot`, `process_flow`, `comparison_split`, `code_walkthrough`, `worked_example`, `knowledge_check`, `summary_takeaways`), offline local KaTeX vector equations (display + inline), Pygments line-spotlight IDE rendering, AST-safe 300-DPI Matplotlib plots (zero `eval()`), strict CSP, centralized Gemini TTS synthesis, WebVTT captions, chapters, synced transcript, and automated blank/overflow/A-V-sync QA checks.
+- **Chaptered Multi-Speaker Podcasts (`PQA-05`):** Centralized `GeminiTTSService` (4-model fallback chain, SHA-256 disk cache, FFmpeg `-16 LUFS` loudness normalization, exact `ffprobe` timestamps) supporting 4 pedagogical formats (`quick_concept`, `detailed_discussion`, `guided_revision`, `misconception_focus`) and consolidated `AudioEpisodePlayer` with speaker-badged click-to-seek transcripts and playback speed (`0.75×–2×`).
+- **Dual-Layer Coding Laboratory (`PQA-03`):**
+  - *Practice:* Isolated **Pyodide `v0.27.5` Web Worker** (`fetch`/`XMLHttpRequest`/`WebSocket`/`EventSource`/`importScripts` locked down after load, hard `worker.terminate()` timeouts) explicitly labeled **`Browser Practice (Unauthoritative)`**.
+  - *Verification:* Static AST safety validator + **26 independent deterministic math/algorithm oracles** (mutant-tested) with bounded regeneration and hidden `reference_solution`.
+  - *Authoritative Grading:* Host-level Python execution is **permanently removed**; server-side submission grading remains **disabled (`503`/`409`)** until an isolated Docker daemon is running locally.
+- **Interactive Study Guide & Editorial Mind Maps (`PQA-11`, `PQA-18`):** Typed interactive blocks (worked examples, concept checks, hints, reflections) and mastery-colored SVG/HTML mind maps with node-to-tutor navigation.
+- **Observability, Contracts & Security (`PQA-19`, `PQA-20`):** Route-level `React.lazy` code splitting (`1.45 MB → 376 kB` initial JS chunk), lazy Monaco editor, HTTP `206 Partial Content` Range streaming in `ProtectedMediaView`, authenticated Blob playback (no JWTs in URLs), staff-only OpenAPI 3.0 schema (`/api/schema/`, [docs/openapi.json](docs/openapi.json)), stale-job reaper command (`reap_stale_multimedia_jobs`), prompt-drift telemetry in `/api/health/ready/`, and real MySQL `p50`/`p95` latency, error/retry rates, and clearly-labeled estimated USD in `AdminDashboardPage`.
 
 ---
 
 ## Application Screenshots
 
-Captured live from headless Chromium against local React + Vite (`/api` proxy) + Django + MySQL 8.0.43 + Google Gemini (`gemini-3.5-flash-lite` / `gemini-embedding-001`):
+Captured locally against live React + Vite, Django 5.2, MySQL 8.0.43, Google Gemini, Gemini TTS, Chromium, and Pyodide Web Worker:
 
-| Dashboard & Popular Courses | Personalized Course Overview |
+| Educational Video Player (MP4 + WebVTT + QA) | Multi-Speaker Podcast Player (Synced Transcript) |
 | :---: | :---: |
-| ![Learner Dashboard](assets/screenshots/dashboard.png) | ![Personalized Linear Regression Course](assets/screenshots/course_overview.png) |
+| ![Redesigned Video Player](assets/screenshots/phase_c/ui_video_player.png) | ![Consolidated Audio Episode Player](assets/screenshots/phase_c/ui_podcast_player.png) |
 
-| Grounded RAG AI Tutor (with Citation Chip) | Deterministic Quiz Grading & Remediation |
+| Coding Lab (Oracle Verified + Pyodide Worker) | Mobile 390px Coding Lab (0 Overflow) |
 | :---: | :---: |
-| ![RAG Chat with Citation](assets/screenshots/topic_rag_chat.png) | ![Quiz Result and Weak Area Remediation](assets/screenshots/quiz_result.png) |
+| ![Coding Lab Workspace](assets/screenshots/phase_c/ui_coding_workspace.png) | ![Mobile Coding Lab](assets/screenshots/phase_c/ui_mobile_390_coding.png) |
 
-| Coding Lab (Disabled Sandbox `503` UX) | Admin Dashboard (Real Gemini Telemetry) |
+| KaTeX Equation Derivation Scene | Matplotlib 300-DPI Plot Scene |
 | :---: | :---: |
-| ![Coding Lab Disabled Sandbox](assets/screenshots/coding_lab_disabled.png) | ![Admin Dashboard Token Telemetry](assets/screenshots/admin_dashboard.png) |
+| ![Bayes Equation Derivation](assets/screenshots/phase_c/video_math_bayes_s3_equation_derivation.png) | ![Gradient Descent Math Plot](assets/screenshots/phase_c/video_ml_gradient_descent_s4_math_plot.png) |
 
----
-
-## Technology Stack
-
-| Layer | Technologies |
-| --- | --- |
-| **Backend API** | Python 3.11, Django `5.2.20`, Django REST Framework `3.18.3`, SimpleJWT `5.5.1` (in-memory access + `HttpOnly` rotating refresh cookie + CSRF origin checks), Gunicorn |
-| **Database** | MySQL 8.x (`django.db.backends.mysql`, `mysqlclient==2.2.8`, `utf8mb4` / `utf8mb4_unicode_ci`, `BigAutoField` PKs + UUID PKs on async tasks/submissions) |
-| **Async Workers** | Celery `5.6.2` + Redis `7.4.0` client (durable task status, ownership scoping, timeouts, retries) |
-| **AI Orchestration** | LangChain (`langchain==1.7.1`, `langchain-core==1.9.8`, `langchain-text-splitters==1.2.0`, `langchain-google-genai==4.2.1`), Google Gemini (`google-genai==1.66.0`), Pydantic v2 (`2.12.5`), NumPy (`2.4.4`) cosine retrieval |
-| **Frontend** | React 18, TypeScript 5.8, Vite 6.4.6 (with same-origin `/api` dev proxy), Redux Toolkit, React Router 7, Tailwind CSS 4, Monaco Editor, Vitest + React Testing Library, ESLint 9 |
-| **Media Pipeline** | Playwright (Chromium), Pillow `13.0.0` (with `MAX_IMAGE_PIXELS` cap), FFmpeg / FFprobe, Edge-TTS *(external `403` blocked — see Limitations)* |
-| **CI & Deployment** | Docker Compose (`mysql:8.0`, `redis:7-alpine`, Gunicorn, Celery worker, `nginx:1.27-alpine`), GitHub Actions, Dependabot *(deployment on hold)* |
+| Pygments Code Spotlight Scene | SVG Process Flow Scene (CRISPR-Cas9) |
+| :---: | :---: |
+| ![Python Decorators Code Walkthrough](assets/screenshots/phase_c/video_prog_decorators_s3_code_walkthrough.png) | ![CRISPR Process Flow](assets/screenshots/phase_c/video_bio_crispr_s3_process_flow.png) |
 
 ---
 
@@ -56,217 +49,94 @@ Captured live from headless Chromium against local React + Vite (`/api` proxy) +
 
 ```mermaid
 flowchart LR
-    Browser["React 18 + Vite SPA<br/>(In-memory JWT + HttpOnly Cookie)"]
+    Browser["React 18 + Vite SPA (Lazy Routes)<br/>In-Memory JWT + Pyodide Worker"]
     Proxy["Vite /api Proxy (dev)<br/>or Nginx Reverse Proxy (prod)"]
-    API["Django 5.2 + DRF API<br/>RBAC, CSRF Origin, Throttles, JSON Logs"]
-    MySQL[("MySQL 8.x<br/>Relational Schema + DocumentChunk")]
-    Redis[("Redis 7<br/>Celery Broker & Cache")]
-    Worker["Celery Worker<br/>Video, Course Plan, RAG Index"]
-    Gemini["Google Gemini API<br/>(via LangChain)"]
-    Media["Protected Media Store<br/>(/api/media/..., Ownership Authz)"]
+    API["Django 5.2 + DRF API<br/>OpenAPI 3.0, RBAC, CSRF Origin, Range 206"]
+    MySQL[("MySQL 8.x<br/>Relational Schema, Concept DAG,<br/>DocumentChunk, MultimediaJob")]
+    Queue["Celery + Redis (prod/Docker)<br/>or dev-only local_thread"]
+    Gemini["Google Gemini API<br/>(LangChain + google-genai TTS)"]
+    Media["Protected Media Store<br/>(/api/media/..., Ownership + Sibling VTT)"]
 
     Browser -->|Same-Origin /api| Proxy
     Proxy --> API
     API --> MySQL
-    API --> Redis
-    API -->|LCEL Chains & Callbacks| Gemini
+    API --> Queue
+    API -->|LCEL Chains + Telemetry| Gemini
     API --> Media
-    Redis --> Worker
-    Worker --> MySQL
-    Worker --> Gemini
-    Worker --> Media
+    Queue --> MySQL
+    Queue --> Gemini
+    Queue --> Media
 ```
 
 ---
 
-## LangChain + Google Gemini + RAG Pipeline
+## Technology Stack
 
-All AI features live inside `server/api/services/ai/` behind a single centralized orchestration layer:
-
-- `config.py` — Environment-driven model IDs (`GEMINI_MODEL`, `GEMINI_CODING_MODEL`, `GEMINI_REVIEW_MODEL`, `GEMINI_EMBEDDING_MODEL`), timeouts, retry limits, and daily token quota.
-- `client.py` — `ChatGoogleGenerativeAI` and `GoogleGenerativeAIEmbeddings` factories, bounded exponential backoff retries, InnoDB row-locked per-user daily quota enforcement, and deterministic test-injection hooks (`set_test_llm`, `set_test_embeddings`).
-- `prompts.py` — Versioned (`2.0.0`) `ChatPromptTemplate` library with XML delimiter isolation (`<untrusted_input>`, `<lesson_context>`, `<retrieved_sources>`, `<review_candidate>`) against prompt injection.
-- `schemas.py` — Pydantic v2 structured-output schemas using post-decode `@model_validator` bounds (avoiding Gemini FSM schema-complexity `400` errors), answer-index-preserving option normalization for diagnostic MCQs, and slide-layout normalization.
-- `workflows.py` — Fail-closed `run_validated_workflow()` loop (generate → structured QA review → feedback-guided retry → `approved` or `needs_review`).
-- `callbacks.py` — `UsageTrackingCallbackHandler` capturing real `AIMessage.usage_metadata` token counts, latency, retries, and errors into MySQL `TokenUsage`.
-- `rag.py` — MySQL-backed retrieval-augmented generation with incremental SHA-256 chunk deduplication and SQL course/lesson access filtering.
-- `eval.py` — Offline evaluation harness computing `Recall@K`, `MRR`, and lexical grounding overlap (`python manage.py eval_ai`).
-
-```mermaid
-flowchart TD
-    Ingest["Authoritative Lesson Content (MySQL)"] --> Split["RecursiveCharacterTextSplitter<br/>(700 chars / 120 overlap)"]
-    Split --> Hash["SHA-256 Dedup Check"]
-    Hash -->|Changed/New| Embed["GoogleGenerativeAIEmbeddings<br/>(gemini-embedding-001, 3072-dim)"]
-    Embed --> Store[("MySQL DocumentChunk<br/>(course_id, lesson_id, embedding JSON)")]
-
-    Query["Learner Question + enrollment_id"] --> Quota["Row-Locked Daily Token Quota Check"]
-    Quota --> Scope["SQL Access Filter<br/>(enrolled course_id / lesson_id)"]
-    Store --> Scope
-    Scope --> Rank["NumPy Vectorized Cosine Ranking<br/>(top_k=4, min_sim=0.15)"]
-    Rank --> Prompt["RAG_TUTOR_PROMPT (XML-delimited)"]
-    Prompt --> LLM["ChatGoogleGenerativeAI<br/>with_structured_output(GroundedAnswerOutput)"]
-    LLM --> CB["UsageTrackingCallbackHandler<br/>(Real token usage + latency -> TokenUsage)"]
-    LLM --> Resp["Answer + Verified Source Citations"]
-```
+| Layer | Technologies |
+| --- | --- |
+| **Backend API** | Python 3.11, Django `5.2.20`, DRF `3.18.3`, `drf-spectacular 0.29.0`, SimpleJWT `5.5.1` (in-memory access + `HttpOnly` rotating refresh cookie), Gunicorn |
+| **Database** | MySQL 8.x (`mysqlclient==2.2.8`, `utf8mb4`), 47 seeded multi-domain catalog courses, 30 concepts, 27 prerequisite edges |
+| **AI & Speech** | LangChain (`1.7.1`), `langchain-google-genai (4.2.1)`, `google-genai (1.66.0)`, Pydantic v2 (`2.12.5`), `gemini-embedding-001`, centralized `GeminiTTSService` (4-model fallback) |
+| **Multimedia** | Playwright Chromium, offline KaTeX (`node_modules/katex/dist/`), Pygments, Matplotlib 300-DPI (AST-safe), FFmpeg / FFprobe `8.0.1` |
+| **Frontend** | React 18, TypeScript 5.8, Vite `6.4.6`, Redux Toolkit, React Router 7, Tailwind CSS 4, lazy Monaco Editor, Pyodide `v0.27.5` Web Worker, Vitest |
+| **Async / Infra** | Celery `5.6.2` + Redis `7.4.0` client, Docker Compose configs preserved *(deployment on hold)* |
 
 ---
 
-## Database Architecture
+## Local Development Setup
 
-LearnPath uses **MySQL 8.x** (`utf8mb4` / `utf8mb4_unicode_ci`) with Django's standard auth, permissions, contenttypes, and `token_blacklist` apps restored (verified locally on **MySQL 8.0.43** with **39 tables** and **35 constraints**):
+### Prerequisites
+- Python `3.11+`, Node.js `20+`, MySQL `8.x`, FFmpeg/FFprobe on `PATH`, Playwright Chromium (`playwright install chromium`).
+- Optional: Docker Desktop (for local Redis broker and isolated coding-sandbox container verification).
 
-- **Primary Keys:** `BigAutoField` integer PKs across domain tables (`User`, `Course`, `Module`, `Lesson`, `Enrollment`, `Question`, `QuizAttempt`, `Resource`, `DiagnosticSession`, `DocumentChunk`, `PasswordResetToken`, `TokenUsage`, etc.) and UUID PKs preserved on async/execution entities (`VideoTask`, `CoursePlanningTask`, `CodeSubmission`, `CodeExecutionTask`).
-- **Integrity:** Composite uniqueness constraints (`uniq_enrollment_user_course`, `uniq_module_course_order`, `uniq_lesson_module_order`, `uniq_lesson_progress`, `uniq_chunk_lesson_idx_model`, `uniq_quiz_answer_attempt_q`, `uniq_user_achievement`) and progress range `CHECK` constraints (`0..100`).
-- **Legacy MongoDB Export Import:** For authorized archival migrations, `server/api/management/commands/import_mongodb_export.py` provides a non-destructive, idempotent JSON/JSONL importer mapping legacy ObjectIds to MySQL integer IDs with `--dry-run` support (verified on synthetic export against MySQL 8.0.43).
-
----
-
-## Prerequisites
-
-- **Python** 3.11+
-- **Node.js** 20+ and npm
-- **MySQL** 8.0+ (or Docker Compose)
-- **Redis** 7+ (required for live Celery background tasks: course planning, video generation, async RAG indexing)
-- **FFmpeg / FFprobe** (required for audio/video media synthesis)
-- **Playwright Chromium** (`playwright install chromium`, needed for slide-video rendering)
-- **Google Gemini API key** (`GOOGLE_API_KEY`) for live AI features
-
----
-
-## Environment Variables
-
-Copy templates and configure local secrets (never commit `.env` files):
-
+### Backend (`server/`)
 ```bash
-cp server/.env.template server/.env
-cp frontend/.env.template frontend/.env
-```
-
-Key backend variables (`server/.env`):
-
-| Variable | Purpose | Default / Notes |
-| --- | --- | --- |
-| `DJANGO_ENV` | `development`, `production`, or `test` | Production requires strong `SECRET_KEY` (≥50 chars) & MySQL |
-| `SECRET_KEY` | Django cryptographic secret | Fail-fast rejected if missing/weak in production |
-| `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT` | MySQL 8.x connection | Defaults to `127.0.0.1:3306` |
-| `GOOGLE_API_KEY` | Server-side Google Gemini API key | Required for live AI calls |
-| `GEMINI_MODEL`, `GEMINI_CODING_MODEL`, `GEMINI_REVIEW_MODEL`, `GEMINI_EMBEDDING_MODEL` | Configurable Gemini model IDs | Defaults: **`gemini-3.5-flash-lite`**, `gemini-embedding-001` *(updated after live API deprecated `gemini-2.5-flash` for new users)* |
-| `AI_DAILY_TOKEN_QUOTA_PER_USER` | Per-learner 24h token ceiling | `250000` (enforced via `select_for_update()`) |
-| `CELERY_BROKER_URL`, `CELERY_RESULT_BACKEND` | Redis URLs for Celery | `redis://127.0.0.1:6379/0` & `/1` |
-| `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS`, `ALLOWED_HOSTS` | Explicit origin/host allowlists | Never wildcard in production |
-| `CODE_RUNNER_ENABLED`, `CODE_RUNNER_BACKEND` | Code execution control | **`false` / `disabled`** by default |
-| `ENABLE_DDGS_IMAGE_SEARCH` | External image lookup for videos | **`false`** by default |
-
-Frontend (`frontend/.env`):
-
-| Variable | Purpose | Default |
-| --- | --- | --- |
-| `VITE_API_URL` | Backend API base URL | **`/api`** (same-origin via Vite dev proxy in dev and Nginx in prod so `HttpOnly` `SameSite=Lax` cookies work cleanly) |
-
-> **Tip:** Make sure no stale `frontend/.env.local` overrides `VITE_API_URL` with `http://localhost:8000/api`, which breaks same-origin `HttpOnly` cookies when browsing `http://127.0.0.1:5173`.
-
----
-
-## Setup & Running (Local)
-
-### Option A — Local Development
-
-```bash
-# Backend
 cd server
-python -m venv .venv
-.venv\Scripts\activate   # or: source .venv/bin/activate
 pip install -r requirements.txt
-# Set DJANGO_ENV=development and MySQL + Gemini env vars in server/.env
+# Copy .env.example to .env and configure DB_*, SECRET_KEY, GOOGLE_API_KEY
 python manage.py migrate
 python manage.py seed_courses
+python manage.py seed_concept_graph
 python manage.py runserver 127.0.0.1:8000
 ```
 
-In a second terminal (for background jobs — requires Redis):
-
-```bash
-cd server
-celery -A server worker --loglevel=info --concurrency=2
-```
-
-In a third terminal (Frontend — Vite proxies `/api` to `http://127.0.0.1:8000`):
-
+### Frontend (`frontend/`)
 ```bash
 cd frontend
 npm ci
 npm run dev -- --host 127.0.0.1 --port 5173
 ```
 
-### Option B — Docker Compose (Preserved for Future Use; Deployment On Hold)
-
-```bash
-export DB_PASSWORD="your-strong-db-password"
-export MYSQL_ROOT_PASSWORD="your-strong-root-password"
-# Ensure server/.env contains SECRET_KEY, ALLOWED_HOSTS, CORS_ALLOWED_ORIGINS, and GOOGLE_API_KEY
-docker compose up --build
-```
-
-- Frontend (Nginx + `/api/` reverse proxy): `http://localhost:5173`
-- Backend API (Gunicorn): `http://localhost:8000/api`
-- Health / Readiness probes: `http://localhost:8000/api/health/` and `/api/health/ready/`
-
-*(For quick offline inspection without MySQL, `DJANGO_ENV=development USE_SQLITE_FOR_DEV=true` enables SQLite fallback.)*
-
 ---
 
-## Testing & Verification
+## Verification Commands
 
 ```bash
-# Backend tests against real MySQL 8.x (set TEST_USE_MYSQL=false for SQLite fallback)
+# Backend (MySQL 8.x)
 cd server
-DJANGO_ENV=test TEST_USE_MYSQL=true python manage.py makemigrations --check --dry-run
-DJANGO_ENV=test TEST_USE_MYSQL=true python manage.py check
-DJANGO_ENV=test TEST_USE_MYSQL=true python manage.py test api.tests -v 2
+python -m ruff check api server
+python -m bandit -r api server -x api/migrations -ll -q
+python manage.py makemigrations --check --dry-run
+python manage.py check
+python manage.py test api.tests --noinput
 
-# Backend static & supply-chain scans
-ruff check api server
-bandit -r api server -x api/migrations -ll
-pip-audit -r requirements.txt
-
-# Offline RAG evaluation harness (deterministic synthetic corpus & embeddings)
-DJANGO_ENV=test TEST_USE_MYSQL=false python manage.py eval_ai
-
-# Frontend quality gates
+# Frontend
 cd frontend
-npm run typecheck
+npx tsc --noEmit
 npm run lint
-npm test
+npx vitest run
 npm run build
-npm audit
 ```
 
-*(Routine unit tests and CI use deterministic LangChain fakes so zero paid Gemini API calls are incurred.)*
+Reproducible evaluation scripts live under `scripts/phase_c/` and `scripts/phase_d/` (including the 26-oracle mutant suite, 100-query multi-domain RAG benchmark, and Playwright browser E2E checks).
 
 ---
 
-## Security Considerations
+## Known Limitations (Honest Status)
 
-- **Secrets:** Zero hardcoded credentials in source code (`TOTAL_HITS=0` in working-tree scan). Previously committed MongoDB Atlas credentials in Git history (commit `6e81f5e`) must be treated as compromised — rotate them on Atlas and approve a history rewrite (`git-filter-repo`) before publishing or merging.
-- **Auth & Sessions:** Access JWTs live in memory; rotating refresh tokens live in `HttpOnly` `SameSite=Lax` cookies (`Secure=True` in production) with `Sec-Fetch-Site` / `Origin` CSRF checks, single-flight refresh mutexing, and server-side token blacklisting on logout.
-- **Authorization:** Default DRF permission is `IsAuthenticated`; object-level ownership checks protect enrollments, chat histories, media files (`ProtectedMediaView`), media/planning tasks, coding submissions, and admin stats (`IsAdminUser`, paginated).
-- **Code Execution:** Host-level Python execution has been completely removed. Execution endpoints return HTTP `503` unless a hardened isolated Docker runner is explicitly configured.
-- **Media & SSRF:** Media is served via `/api/media/<path>` with traversal and ownership guards; video slide HTML escapes all dynamic content, applies CSP, and blocks external network loads during Playwright rendering.
-- **Known Residual Advisories:** Backend `pip-audit` reduced from **164 advisories / 7 packages → 1 advisory** (`pillow==13.0.0`, `CVE-2026-137940`, no fix version yet; `ImageMath` is unused). Frontend `npm audit` reduced from **23 → 3 advisories** (`dompurify` bundled in `monaco-editor`, and build-time `tar` via `@tailwindcss/oxide`).
-
----
-
-## Known Limitations
-
-- **Deployment on hold:** Docker Compose image builds, production TLS/HSTS, SMTP password-reset delivery, and GitHub Actions remote CI runs have not been executed yet.
-- **Code execution disabled (`CODE_RUNNER_ENABLED=false`):** Returns HTTP `503` until a dedicated isolated runner container/runtime (e.g., Docker + gVisor/seccomp) is deployed and security-tested. Coding problem reference solutions remain unverified (`is_verified=False`).
-- **Podcast TTS (`edge-tts==7.2.8`):** Microsoft ReadAloud WebSocket currently returns `WSServerHandshakeError: 403 Invalid response status` in this environment. FFmpeg audio concat and Playwright + FFmpeg slide-video rendering work locally, but live Edge-TTS synthesis is blocked pending a supported TTS provider switch (e.g., Gemini TTS models).
-- **Live Redis broker:** Celery task execution was verified locally in `CELERY_TASK_ALWAYS_EAGER=True` mode; a live Redis daemon was not installed locally.
-- **UX polish items discovered in E2E:** Revisiting a previously generated topic after fresh login requires clicking **Generate Content** to load the cached lesson from MySQL (`cached: True`, zero extra LLM call); `MarkdownRenderer` displays inline LaTeX delimiters (`$Y$`) literally rather than via KaTeX; seeded popular catalog cards display `"0 modules"` prior to enrollment; `vite build` emits a `1.27 MB` single JS chunk (code-splitting recommended later).
-- **Vector scaling:** Vector retrieval runs vectorized NumPy cosine similarity over MySQL `DocumentChunk` rows, suitable for small-to-medium course catalogs without extra infrastructure; larger catalogs should introduce a dedicated vector index.
-
----
-
-## Documentation
-
-- [docs/REMEDIATION_REPORT.md](docs/REMEDIATION_REPORT.md) — Single consolidated audit remediation and Phase 2 local integration report (all 41 findings, exact evidence separating mocked/SQLite/live MySQL/live Gemini/Playwright E2E, scanner results, and release recommendation).
+- **Not yet deployed:** Deployment, pushes to remote, and merges to `main` remain strictly on hold pending independent final audit.
+- **Docker daemon offline locally:** Authoritative backend Python grading (`POST /api/coding/submissions/`) stays disabled (`CODE_RUNNER_ENABLED=false`, returns `503`/`409`).
+- **Redis broker offline locally:** Live Celery worker execution has not been verified against an active Redis broker; local development falls back strictly under `DEBUG=True` / `MEDIA_ALLOW_LOCAL_THREAD=True` and is labeled `local_thread`.
+- **Gemini free-tier TTS daily quota:** Batch video/audio synthesis is bounded by free-tier daily `429` limits across the 4 TTS models.
+- **Upstream advisories:** `pillow==13.0.0` (`CVE-2026-137940`, no newer release on PyPI yet) and 3 transitive frontend advisories (`dompurify`, `monaco-editor`, `tar`; major-version breaking changes avoided).
+- **Owner-controlled items:** Historical MongoDB credential exposure in Git history (`SEC-01`, commit `6e81f5e`), `reconcile_legacy_completions --apply` for historical `enrollment_id=2, lesson_id=7`, SMTP delivery configuration, and local `server/.env` `AI_PROMPT_VERSION=2.0.0` override (surfaced via `/api/health/ready/` `prompt_version_drift`).

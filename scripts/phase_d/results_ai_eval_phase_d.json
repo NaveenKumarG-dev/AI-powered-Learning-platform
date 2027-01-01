@@ -1,0 +1,138 @@
+{
+  "diagnostic_trials": [
+    {
+      "trial": 1,
+      "elapsed_s": 9.68,
+      "target_count": 9,
+      "returned_count": 9,
+      "difficulty_counts": {
+        "Beginner": 3,
+        "Intermediate": 4,
+        "Advanced": 2
+      },
+      "idk_option_present": 9
+    },
+    {
+      "trial": 2,
+      "elapsed_s": 8.36,
+      "target_count": 9,
+      "returned_count": 9,
+      "difficulty_counts": {
+        "Beginner": 3,
+        "Intermediate": 3,
+        "Advanced": 3
+      },
+      "idk_option_present": 9
+    }
+  ],
+  "socratic_multiturn": [
+    {
+      "stage": "vague_question",
+      "elapsed_s": 1.42,
+      "answer": "When the learning rate is set too large, the gradient descent steps can overshoot the minimum and cause the loss to oscillate or diverge [1]. What do you think might happen to your parameter updates if you reduce that learning rate?",
+      "ends_with_question": true,
+      "gives_direct_explanation": false,
+      "citations": [
+        1
+      ]
+    },
+    {
+      "stage": "partial_guess",
+      "elapsed_s": 2.26,
+      "answer": "Spot on! As mentioned in the material, if the learning rate alpha is too large, the steps can overshoot the minimum and cause the loss to oscillate or diverge [1]. How do you think this overshooting behavior affects the parameter values update from one iteration to the next?",
+      "ends_with_question": true,
+      "gives_direct_explanation": false,
+      "citations": [
+        1
+      ]
+    },
+    {
+      "stage": "explicit_direct",
+      "elapsed_s": 1.76,
+      "answer": "Since you asked for the direct answer, here is how the learning rate alpha affects gradient descent: if the learning rate alpha is too large, the steps can overshoot the minimum, causing the loss to oscillate or diverge [1]. Conversely, if alpha is too small, convergence becomes very slow [1].",
+      "ends_with_question": false,
+      "gives_direct_explanation": true,
+      "citations": [
+        1
+      ]
+    }
+  ],
+  "mastery_adaptation": {
+    "needs_reinforcement": {
+      "word_count": 61,
+      "excerpt": "Since you asked for the direct answer, here is how the learning rate (alpha) affects convergence based on the update rule w_{t+1} = w_t - alpha * dJ/dw [1]. If alpha is too large, your steps will overshoot the minimum and the loss can oscillate or even diverge [1]. Conversely, if alpha is too small, convergence will be",
+      "citations": [
+        1
+      ]
+    },
+    "mastered": {
+      "word_count": 34,
+      "excerpt": "When the learning rate is too large, the gradient descent steps overshoot the minimum and the loss can oscillate or diverge. Conversely, when the learning rate is too small, convergence becomes very slow [1].",
+      "citations": [
+        1
+      ]
+    }
+  },
+  "coding_expanded_6": [
+    {
+      "topic": "Binary Search Index",
+      "ok": true,
+      "elapsed_s": 8.93,
+      "verification_status": "oracle_verified",
+      "oracle_key": "binary_search",
+      "visible_tests": 3,
+      "hidden_tests": 3,
+      "notes": "Verified against independent deterministic oracle `binary_search` across 6 tests + static AST checks. Authoritative learner execution remains disabled until the Docker sandbox daem"
+    },
+    {
+      "topic": "Matrix Trace",
+      "ok": true,
+      "elapsed_s": 7.95,
+      "verification_status": "oracle_verified",
+      "oracle_key": "matrix_trace",
+      "visible_tests": 3,
+      "hidden_tests": 3,
+      "notes": "Verified against independent deterministic oracle `matrix_trace` across 6 tests + static AST checks. Authoritative learner execution remains disabled until the Docker sandbox daemo"
+    },
+    {
+      "topic": "Population Standard Deviation",
+      "ok": true,
+      "elapsed_s": 6.24,
+      "verification_status": "oracle_verified",
+      "oracle_key": "std_dev",
+      "visible_tests": 3,
+      "hidden_tests": 3,
+      "notes": "Verified against independent deterministic oracle `std_dev` across 6 tests + static AST checks. Authoritative learner execution remains disabled until the Docker sandbox daemon is "
+    },
+    {
+      "topic": "Levenshtein Edit Distance",
+      "ok": true,
+      "elapsed_s": 7.68,
+      "verification_status": "oracle_verified",
+      "oracle_key": "levenshtein_distance",
+      "visible_tests": 3,
+      "hidden_tests": 3,
+      "notes": "Verified against independent deterministic oracle `levenshtein_distance` across 6 tests + static AST checks. Authoritative learner execution remains disabled until the Docker sandb"
+    },
+    {
+      "topic": "Run-Length Encoding",
+      "ok": true,
+      "elapsed_s": 4.22,
+      "verification_status": "oracle_verified",
+      "oracle_key": "run_length_encode",
+      "visible_tests": 3,
+      "hidden_tests": 2,
+      "notes": "Verified against independent deterministic oracle `run_length_encode` across 5 tests + static AST checks. Authoritative learner execution remains disabled until the Docker sandbox "
+    },
+    {
+      "topic": "Sigmoid Derivative",
+      "ok": true,
+      "elapsed_s": 3.79,
+      "verification_status": "oracle_verified",
+      "oracle_key": "sigmoid_derivative",
+      "visible_tests": 3,
+      "hidden_tests": 3,
+      "notes": "Verified against independent deterministic oracle `sigmoid_derivative` across 6 tests + static AST checks. Authoritative learner execution remains disabled until the Docker sandbox"
+    }
+  ]
+}
